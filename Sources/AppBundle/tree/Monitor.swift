@@ -114,7 +114,13 @@ extension MonitorInfo {
 }
 
 @MainActor func gcMonitors() {
-    if pointToMonitor.count != globalUnsortedMonitorInfos.count {
+    // A resolution change keeps the monitor count, but each Monitor holds a snapshot of its rects
+    let infos = globalUnsortedMonitorInfos
+    let isStale = pointToMonitor.count != infos.count || infos.contains { new in
+        guard let old = pointToMonitor[new.rect.topLeftCorner]?.info else { return true }
+        return old.rect != new.rect || old.visibleRect != new.visibleRect
+    }
+    if isStale {
         rearrangeMonitors()
     }
 }

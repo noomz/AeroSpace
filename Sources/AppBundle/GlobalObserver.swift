@@ -94,6 +94,14 @@ enum GlobalObserver {
             using: onScreenSleepWake,
         )
 
+        // A resolution, arrangement or Dock/menu-bar change can move no window, so no AX event would refresh
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main,
+            using: onNotif,
+        )
+
         // Lock screen makes all windows "die" from the accessibility API point of view. See: closedWindowsCache
         let dnc = DistributedNotificationCenter.default()
         dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in
