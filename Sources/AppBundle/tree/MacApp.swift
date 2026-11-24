@@ -56,7 +56,7 @@ final class MacApp: AbstractApp {
         if pid == myPid { return nil }
 
         if let existing = allAppsMap[pid] { return existing }
-        try checkCancellation()
+        try checkCancellation(.cancellable)
         if let wip = wipPids[pid] {
             try await wip.await(.cancellable)
             return allAppsMap[pid]
@@ -301,7 +301,7 @@ final class MacApp: AbstractApp {
         let state = signposter.beginInterval(#function)
         defer { signposter.endInterval(#function, state) }
         for app in MacApp.allAppsMap.values { // gc dead apps
-            try checkCancellation()
+            try checkCancellation(.cancellable)
             if app.nsApp.isTerminated {
                 await app.destroy()
             }
@@ -317,13 +317,13 @@ final class MacApp: AbstractApp {
             }
             // Register new apps
             for nsApp in NSWorkspace.shared.runningApplications {
-                try checkCancellation()
+                try checkCancellation(.cancellable)
                 if nsApp.activationPolicy == .regular, let app = try await MacApp.getOrRegister(nsApp) {
                     refreshTheApp(app)
                 }
             }
             for app in MacApp.allAppsMap.values {
-                try checkCancellation()
+                try checkCancellation(.cancellable)
                 // "About this Mac" window, TouchID, and a lot of other utility windows
                 // We don't monitor them actively as we do for regular apps, but if a window of one of those utility
                 // apps got focused it will end up in allAppsMap
@@ -525,9 +525,4 @@ private func disableAnimations<T>(app: AXUIElement, _ job: RunLoopJob, _ body: (
     }
     try job.checkCancellation()
     return try body()
-}
-
-final class MainActorRef<T>: Sendable {
-    @MainActor var value: T
-    @MainActor public init(_ value: T) { self.value = value }
 }

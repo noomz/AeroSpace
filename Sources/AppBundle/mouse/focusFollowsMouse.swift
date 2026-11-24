@@ -46,16 +46,16 @@ import Common
             // windows, so globalFocus.windowOrNil still points at the tile underneath. Read frontmost after the delay:
             // the prompt can appear while the mouse is resting.
             if isFocusPinnedByFrontmostApp() { return }
-            try checkCancellation()
+            try checkCancellation(.cancellable)
             // Hit-test, so the window macOS draws on top wins, regardless of floating/tiling/sticky.
             // Menubar dropdowns and menu-like fake windows resolve to no managed window and are ignored.
             // Accessibility goes first, because it skips click-through overlays. When it doesn't resolve to a managed
             // window (it fails on some web content in WKWebView-based apps), the window server's z-order is the fallback
             guard let window = await windowUnder(location) else { return }
-            try checkCancellation()
+            try checkCancellation(.cancellable)
             if let latch = focusLatchPoint {
                 let latched = await windowUnder(latch)
-                try checkCancellation()
+                try checkCancellation(.cancellable)
                 if latched == window { return }
                 if focusLatchPoint == latch { focusLatchPoint = nil }
             }
@@ -65,7 +65,7 @@ import Common
                 return
             }
             if try await !isPastEdgeInset(window, location, inset: config.focusFollowsMouse.edgeInset) { return }
-            try checkCancellation()
+            try checkCancellation(.cancellable)
             // Hidden workspaces park their windows in a monitor corner, so they can still be hit-tested.
             // Checked after the awaits above, because a workspace switch may have happened meanwhile
             guard window.nodeWorkspace == location.monitorApproximation.visibleWorkspace else { return }
