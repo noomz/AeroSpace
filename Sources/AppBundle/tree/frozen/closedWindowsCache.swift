@@ -95,7 +95,7 @@ struct FrozenWorkspace: Sendable {
             let prevRoot = workspace.rootTilingContainer // Save prevRoot into a variable to avoid it being garbage collected earlier than needed
             let potentialOrphans = prevRoot.allLeafWindowsRecursive
             prevRoot.unbindFromParent()
-            restoreTreeRecursive(frozenWorkspace.rootTilingNode, parent: workspace, index: INDEX_BIND_LAST, windows)
+            bindFrozenContainer(frozenWorkspace.rootTilingNode, parent: workspace, index: INDEX_BIND_LAST) { windows[$0] }
             for window in (potentialOrphans - workspace.rootTilingContainer.allLeafWindowsRecursive) {
                 try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
             }
@@ -106,34 +106,6 @@ struct FrozenWorkspace: Sendable {
             .setVisibleWorkspace(Workspace.get(byName: monitor.visibleWorkspace))
     }
     return true
-}
-
-/// Windows that haven't re-registered yet are skipped. Present children are bound to the end in frozen order, because a
-/// skipped sibling would make the frozen index point past the real children. Every re-registered window reruns the
-/// restore, so the order becomes exact once all windows are back. Empty containers are removed by normalizeContainers
-@MainActor
-private func restoreTreeRecursive(
-    _ frozenContainer: FrozenContainer,
-    parent: NonLeafTreeNodeObject,
-    index: Int,
-    _ windows: [OpaqueWindowId: Window],
-) {
-    let container = TilingContainer(
-        parent: parent,
-        adaptiveWeight: frozenContainer.weight,
-        frozenContainer.orientation,
-        frozenContainer.layout,
-        index: index,
-    )
-
-    for child in frozenContainer.children {
-        switch child {
-            case .window(let w):
-                windows[w.id]?.bind(to: container, adaptiveWeight: w.weight, index: INDEX_BIND_LAST)
-            case .container(let c):
-                restoreTreeRecursive(c, parent: container, index: INDEX_BIND_LAST, windows)
-        }
-    }
 }
 
 // Consider the following case:
