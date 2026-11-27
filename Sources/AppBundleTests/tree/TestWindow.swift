@@ -42,6 +42,16 @@ final class TestWindow: Window, CustomStringConvertible {
         _rect.map { CGSize(width: $0.width, height: $0.height) }
     }
 
+    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+        guard let frame = _rect else { return }
+        _rect = Rect(
+            topLeftX: topLeft?.x ?? frame.topLeftX,
+            topLeftY: topLeft?.y ?? frame.topLeftY,
+            width: size?.width ?? frame.width,
+            height: size?.height ?? frame.height,
+        )
+    }
+
     override func isMacosFullscreen(_ cm: CancellationMode) async throws -> Bool { isMacosFullscreenForTest }
 }
 

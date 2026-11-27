@@ -7,7 +7,7 @@ import Common
 /// becomes nil, etc.) which tricks AeroSpace into thinking that all windows were closed.
 /// That's why every time a window dies AeroSpace caches the "entire world" (unless window is already presented in the cache)
 /// so that once the screen is unlocked, AeroSpace could restore windows to where they were
-@MainActor private var closedWindowsCache = FrozenWorld(monitors: [], windowIds: [])
+@MainActor private var closedWindowsCache = FrozenWorld(monitors: [], floatingLayouts: [:])
 
 /// Whether the screen is locked right now. See: onScreenLocked, onScreenUnlocked
 @MainActor private var isScreenLocked = false
@@ -50,14 +50,13 @@ struct FrozenWorkspace: Sendable {
 }
 
 @MainActor func cacheClosedWindowIfNeeded() {
-    let allWs = Workspace.all
-    let allWindowIds = allWs.flatMap { collectAllWindowIdsRecursive($0) }.toSet()
-    if allWindowIds.isSubset(of: closedWindowsCache.windowIds) {
+    let windows = Workspace.all.flatMap(\.allLeafWindowsRecursive)
+    if windows.allSatisfy({ closedWindowsCache.floatingLayouts[$0.windowId] != nil }) {
         return // already cached
     }
     closedWindowsCache = FrozenWorld(
         monitors: Monitor.all.map(FrozenMonitor.init),
-        windowIds: allWindowIds,
+        floatingLayouts: Dictionary(uniqueKeysWithValues: windows.map { ($0.windowId, $0.initialFloatingLayout) }),
     )
     // If the screen is locked, the window died because of the lock screen (or at least it's indistinguishable from it)
     screenWasLockedSinceCaching = isScreenLocked
@@ -73,13 +72,13 @@ struct FrozenWorkspace: Sendable {
 }
 
 @MainActor func restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: Window) async throws -> Bool {
-    if !screenWasLockedSinceCaching || !closedWindowsCache.windowIds.contains(newlyDetectedWindow.windowId) {
-        return false
-    }
+    guard screenWasLockedSinceCaching,
+          let floatingLayout = closedWindowsCache.floatingLayouts[newlyDetectedWindow.windowId] else { return false }
+    newlyDetectedWindow.initialFloatingLayout = floatingLayout
     let monitors = globalUnsortedMonitorInfos
     let topLeftCornerToMonitorInfo = monitors.grouped { $0.rect.topLeftCorner }
     // Resolve the windows before the restore detaches any tree
-    let windows: [OpaqueWindowId: Window] = closedWindowsCache.windowIds.reduce(into: [:]) { $0[$1] = MacWindow.get(byId: $1) }
+    let windows: [OpaqueWindowId: Window] = closedWindowsCache.floatingLayouts.keys.reduce(into: [:]) { $0[$1] = MacWindow.get(byId: $1) }
 
     for monitor in closedWindowsCache.monitors {
         for frozenWorkspace in monitor.workspaces {
@@ -149,6 +148,6 @@ private func restoreTreeRecursive(
 // That's why we have to reset the cache every time layout changes. The layout can only be changed by running commands
 // and with mouse manipulations
 @MainActor func resetClosedWindowsCache() {
-    closedWindowsCache = FrozenWorld(monitors: [], windowIds: [])
+    closedWindowsCache = FrozenWorld(monitors: [], floatingLayouts: [:])
     screenWasLockedSinceCaching = false
 }

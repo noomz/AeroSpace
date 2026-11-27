@@ -52,6 +52,29 @@ struct ClosedWindowsCacheTest {
         assertTrue(restored)
     }
 
+    @Test func testUnlockDoesNotApplyInitialFloatingPositionAgain() async throws {
+        let workspace = globalFocus.workspace
+        let bounds = workspace.workspaceMonitorInfo.safeAreaRect
+        config.defaultFloatingWindowPosition = .percent(x: 50, y: 50)
+        let frame = Rect(topLeftX: bounds.minX, topLeftY: bounds.minY, width: 200, height: 100)
+        let window = TestWindow.new(id: 1, parent: workspace.floatingWindowsContainer, rect: frame)
+        try await workspace.layoutWorkspace()
+        window.setAxFrame(frame.topLeftCorner, nil)
+
+        onScreenLocked()
+        cacheClosedWindowIfNeeded()
+        window.unbindFromParent()
+        onScreenUnlocked()
+
+        let reappeared = TestWindow.new(id: 1, parent: workspace.rootTilingContainer, rect: frame)
+        let restored = try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: reappeared)
+        assertTrue(restored)
+        assertTrue(reappeared.isFloating)
+        try await workspace.layoutWorkspace()
+        let afterUnlock = try await reappeared.getAxRect(.nonCancellable)
+        assertEquals(afterUnlock, frame)
+    }
+
     @Test func testDontRestoreCacheCapturedAfterUnlock() async throws {
         let workspace = Workspace.get(byName: name)
         onScreenLocked()

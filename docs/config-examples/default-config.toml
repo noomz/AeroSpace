@@ -38,6 +38,10 @@ default-root-container-layout = 'tiles'
 #               tall monitor (anything higher than wide) gets vertical orientation
 default-root-container-orientation = 'auto'
 
+# First floating position: unchanged, center, cascade, top-left, top-right, bottom-left, or bottom-right.
+# A pair like [25, 75] measures the available travel on the workspace's monitor, in percent.
+default-floating-window-position = 'unchanged'
+
 # Mouse follows focus when focused monitor changes
 # Drop it from your config, if you don't like this behavior
 # See https://nikitabobko.github.io/AeroSpace/guide#on-focus-changed-callbacks

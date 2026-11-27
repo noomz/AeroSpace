@@ -85,9 +85,7 @@ struct LayoutCommand: Command {
             case .floating:
                 guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
                 window.isSticky = false  // Clear sticky when explicitly setting floating
-                let workspace = target.workspace
-                window.bindAsFloatingWindow(to: workspace)
-                if let size = window.lastFloatingSize { window.setAxFrame(nil, size) }
+                window.beginFloating(on: target.workspace)
                 return .succ
             case .sticky:
                 guard let window = target.windowOrNil else { return .fail(io.err(noWindowIsFocused)) }
@@ -99,9 +97,7 @@ struct LayoutCommand: Command {
                         return .fail(io.err("Can't make macOS minimized, fullscreen, or hidden app windows sticky"))
                     case .tilingContainer:
                         window.lastFloatingSize = (try? await window.getAxSize(.nonCancellable)) ?? window.lastFloatingSize
-                        let workspace = target.workspace
-                        window.bindAsFloatingWindow(to: workspace)
-                        if let size = window.lastFloatingSize { window.setAxFrame(nil, size) }
+                        window.beginFloating(on: target.workspace)
                         window.isSticky = true
                         return .succ
                     case .workspace:

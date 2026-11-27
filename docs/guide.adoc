@@ -425,6 +425,34 @@ The floating window parent container is determined as the smallest tiling contai
 
 This technique eliminates the need for an additional binding for focusing floating windows.
 
+[#default-floating-window-position]
+==== Initial floating position
+
+Set `default-floating-window-position` at the top level of your configuration:
+
+[source,toml]
+----
+default-floating-window-position = 'center'
+----
+
+Accepted names are `unchanged`, `center`, `cascade`, `top-left`, `top-right`, `bottom-left`, and `bottom-right`.
+The default, `unchanged`, keeps the existing placement behavior.
+
+Use `cascade` to center the first window and offset later windows down and right when centering would cover another floating window's title bar.
+AeroSpace uses the floating windows in the same workspace. It does not move those windows or resize the new one.
+If there is not enough room, some title bars can still overlap.
+
+You can also use a pair of integer percentages, such as `[25, 75]`.
+The first number measures horizontal travel from left to right. The second measures vertical travel from top to bottom.
+Both numbers must be between 0 and 100. For example, `[0, 100]` puts the window in the bottom-left corner.
+AeroSpace subtracts the window size before calculating travel within the workspace monitor's floating safe area.
+If the window is too large to fit on an axis, AeroSpace aligns it to the left or top on that axis without shrinking it.
+
+The setting applies to newly opened floating windows and the first time a tiled window becomes floating.
+AeroSpace places the window when it first lays it out as floating, after any window detection rules have run.
+It does not reposition windows that are already floating during config reload or AeroSpace startup.
+Later layout passes and float toggles do not reapply the setting.
+
 [#emulation-of-virtual-workspaces]
 == Emulation of virtual workspaces
 

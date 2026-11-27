@@ -32,10 +32,22 @@ extension TreeNode {
                 // todo make it parallel among different workspaces. Get rid of 'try await'
                 let cm = CancellationMode.cancellable
                 let rects = try await windows.mapConcurrentlyOnMain(cm) { try await $0.getAxRect(cm) } // Probably not idempotent
+                let cascade = config.defaultFloatingWindowPosition == .cascade
+                var occupied: [Rect] = []
+                var pending: [(Window, Rect?)] = []
                 for (window, windowRect) in zip(windows, rects) {
                     window.lastAppliedLayoutPhysicalRect = nil
                     window.lastAppliedLayoutVirtualRect = nil
-                    window.layoutFloatingWindow(context, windowRect)
+                    if cascade, window.initialFloatingLayout != .placed, !window.isFullscreen {
+                        pending.append((window, windowRect))
+                    } else if let frame = window.layoutFloatingWindow(context, windowRect), cascade {
+                        occupied.append(frame)
+                    }
+                }
+                for (window, windowRect) in pending {
+                    if let frame = window.layoutFloatingWindow(context, windowRect, avoiding: occupied) {
+                        occupied.append(frame)
+                    }
                 }
             case .window(let window):
                 if window.windowId != currentlyManipulatedWithMouseWindowId {
@@ -78,16 +90,27 @@ private struct LayoutContext {
 
 extension Window {
     @MainActor
-    fileprivate func layoutFloatingWindow(_ context: LayoutContext, _ windowRect: Rect?) {
+    fileprivate func layoutFloatingWindow(_ context: LayoutContext, _ windowRect: Rect?, avoiding occupied: [Rect] = []) -> Rect? {
         let monitor = context.workspace.workspaceMonitorInfo
         var target = windowRect.map {
             $0.movedToMonitor(from: $0.center.monitorApproximation.visibleRect, to: monitor.visibleRect, wall: monitor.safeAreaRect)
         }
+        let restoreSize: CGSize? = if case .restoreSize(let size) = initialFloatingLayout { size } else { nil }
         if isFullscreen {
             target = fullscreenRect(context).intersection(monitor.safeAreaRect)
             isFullscreen = false
+        } else if initialFloatingLayout != .placed,
+                  windowId != currentlyManipulatedWithMouseWindowId,
+                  let size = restoreSize ?? windowRect?.size,
+                  let origin = config.defaultFloatingWindowPosition.origin(for: size, in: monitor.safeAreaRect, avoiding: occupied)
+        {
+            target = Rect(topLeftX: origin.x, topLeftY: origin.y, width: size.width, height: size.height)
+        } else if let restoreSize {
+            target?.width = restoreSize.width
+            target?.height = restoreSize.height
         }
-        guard var target else { return }
+        guard var target else { return nil }
+        initialFloatingLayout = .placed
         // The wall waits for the drop. During a drag it would fight the mouse and block crossing to another monitor
         if !isLeftMouseButtonDown {
             target = target.clamped(in: monitor.safeAreaRect)
@@ -97,6 +120,7 @@ extension Window {
         if moved || resized {
             setAxFrame(target.topLeftCorner, resized ? target.size : nil)
         }
+        return target
     }
 
     @MainActor
@@ -110,6 +134,52 @@ extension Window {
         noOuterGapsInFullscreen
             ? context.workspace.workspaceMonitorInfo.visibleRect
             : context.workspace.workspaceMonitorInfo.visibleRectPaddedByOuterGaps
+    }
+}
+
+enum FloatingWindowPosition: Equatable {
+    case unchanged
+    case percent(x: Int, y: Int)
+    case cascade
+
+    func origin(for size: CGSize, in bounds: Rect, avoiding occupied: [Rect] = []) -> Point? {
+        let travelX = max(0, bounds.width - size.width)
+        let travelY = max(0, bounds.height - size.height)
+        switch self {
+            case .unchanged:
+                return nil
+            case .percent(let x, let y):
+                return Point(x: bounds.minX + travelX * CGFloat(x) / 100, y: bounds.minY + travelY * CGFloat(y) / 100)
+            case .cascade:
+                let center = Point(x: bounds.minX + travelX / 2, y: bounds.minY + travelY / 2)
+                let limit = Point(x: bounds.minX + travelX, y: bounds.minY + travelY)
+                return cascadeOrigin(for: size, from: center, to: limit, avoiding: occupied)
+        }
+    }
+
+    private func cascadeOrigin(for size: CGSize, from center: Point, to limit: Point, avoiding occupied: [Rect]) -> Point {
+        let step: CGFloat = 28
+        let titleBars = occupied.map { frame in
+            Rect(topLeftX: frame.minX, topLeftY: frame.minY, width: frame.width, height: min(frame.height, step))
+        }
+        var origin = center
+        var best = center
+        var leastCovered = CGFloat.infinity
+        while true {
+            let frame = Rect(topLeftX: origin.x, topLeftY: origin.y, width: size.width, height: size.height)
+            let covered = titleBars.reduce(CGFloat.zero) { sum, titleBar in
+                let overlap = frame.intersection(titleBar)
+                return sum + overlap.width * overlap.height
+            }
+            if covered == 0 { return origin }
+            if covered < leastCovered {
+                best = origin
+                leastCovered = covered
+            }
+            let next = Point(x: min(origin.x + step, limit.x), y: min(origin.y + step, limit.y))
+            if next == origin { return best }
+            origin = next
+        }
     }
 }
 

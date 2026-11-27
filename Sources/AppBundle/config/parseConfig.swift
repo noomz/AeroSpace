@@ -141,6 +141,7 @@ private let configParser: [String: any ParserProtocol<Config>] = [
 
     "default-root-container-layout": Parser(\.defaultRootContainerLayout, parseLayout),
     "default-root-container-orientation": Parser(\.defaultRootContainerOrientation, parseDefaultContainerOrientation),
+    "default-floating-window-position": Parser(\.defaultFloatingWindowPosition, parseFloatingWindowPosition),
 
     "start-at-login": Parser(\.startAtLogin, parseBool),
     "auto-reload-config": Parser(\.autoReloadConfig, parseBool),
@@ -422,6 +423,26 @@ func parseSetOfStrings(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResO
 
 private func parseIgnoreFocusFrom(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<Set<String>> {
     parseSetOfStrings(raw, backtrace)
+}
+
+private func parseFloatingWindowPosition(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<FloatingWindowPosition> {
+    switch raw {
+        case .string("unchanged"): return .success(.unchanged)
+        case .string("center"): return .success(.percent(x: 50, y: 50))
+        case .string("cascade"): return .success(.cascade)
+        case .string("top-left"): return .success(.percent(x: 0, y: 0))
+        case .string("top-right"): return .success(.percent(x: 100, y: 0))
+        case .string("bottom-left"): return .success(.percent(x: 0, y: 100))
+        case .string("bottom-right"): return .success(.percent(x: 100, y: 100))
+        case .string(let value): return .failure(.init(backtrace, "Unknown floating window position '\(value)'"))
+        case .array(let values):
+            guard values.count == 2, let x = values[0].asIntOrNil, let y = values[1].asIntOrNil,
+                  (0 ... 100).contains(x), (0 ... 100).contains(y)
+            else { return .failure(.init(backtrace, "Expected [x, y] with two integer percentages from 0 to 100")) }
+            return .success(.percent(x: x, y: y))
+        default:
+            return .failure(.init(backtrace, expectedActualTypeError(expected: [.string, .array], actual: raw.tomlType)))
+    }
 }
 
 private func parseDefaultContainerOrientation(_ raw: OrderedJson, _ backtrace: ConfigBacktrace) -> ResOrConfigParseDiagnostic<DefaultContainerOrientation> {

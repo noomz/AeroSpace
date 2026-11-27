@@ -5,6 +5,7 @@ open class Window: TreeNode, Hashable {
     let windowId: OpaqueWindowId
     let app: any AbstractApp
     var lastFloatingSize: CGSize?
+    var initialFloatingLayout: InitialFloatingLayout = .unplaced
     var isFullscreen: Bool = false
     var isSticky: Bool = false
     var noOuterGapsInFullscreen: Bool = false
@@ -55,6 +56,12 @@ open class Window: TreeNode, Hashable {
     func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
 }
 
+enum InitialFloatingLayout: Equatable {
+    case unplaced
+    case restoreSize(CGSize?)
+    case placed
+}
+
 enum MacosWindowNativeState: Sendable {
     case normal
     case nativeMinimized
@@ -84,6 +91,17 @@ extension Window {
     @MainActor
     func bindAsFloatingWindow(to workspace: Workspace) -> BindingData? {
         bind(to: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+    }
+
+    @MainActor
+    func beginFloating(on workspace: Workspace) {
+        bindAsFloatingWindow(to: workspace)
+        if initialFloatingLayout == .placed || config.defaultFloatingWindowPosition == .unchanged || isStartup {
+            initialFloatingLayout = .placed
+            if let size = lastFloatingSize { setAxFrame(nil, size) }
+        } else if initialFloatingLayout == .unplaced {
+            initialFloatingLayout = .restoreSize(lastFloatingSize)
+        }
     }
 
     func asMacWindow() -> MacWindow { self as! MacWindow }
