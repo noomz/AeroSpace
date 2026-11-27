@@ -5,6 +5,13 @@ include::util/header.adoc[]
 
 Commands documentation is also available as manpages.
 
+== apply-layout
+----
+include::aerospace-apply-layout.adoc[tags=synopsis]
+----
+include::aerospace-apply-layout.adoc[tags=purpose]
+include::aerospace-apply-layout.adoc[tags=body]
+
 == balance-sizes
 ----
 include::aerospace-balance-sizes.adoc[tags=synopsis]
@@ -223,6 +230,13 @@ include::aerospace-move-workspace-to-monitor.adoc[tags=synopsis]
 ----
 include::aerospace-move-workspace-to-monitor.adoc[tags=purpose]
 include::aerospace-move-workspace-to-monitor.adoc[tags=body]
+
+== read-layout
+----
+include::aerospace-read-layout.adoc[tags=synopsis]
+----
+include::aerospace-read-layout.adoc[tags=purpose]
+include::aerospace-read-layout.adoc[tags=body]
 
 == reload-config
 ----

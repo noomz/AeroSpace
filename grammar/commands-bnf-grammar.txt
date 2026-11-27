@@ -8,7 +8,9 @@ aerospace -h;
 
 <subcommand> ::=
 
-    balance-sizes [--workspace <workspace>]
+    apply-layout [--workspace <workspace>] --stdin
+
+    | balance-sizes [--workspace <workspace>]
 
     | close [--quit-if-last-window|--window-id <window_id>]...
 
@@ -71,6 +73,8 @@ aerospace -h;
 
     | move-workspace-to-monitor [--wrap-around] (left|down|up|right|next|prev) [--wrap-around]
     | move-workspace-to-monitor [--wrap-around] <monitor_pattern>... [--wrap-around]
+
+    | read-layout [--workspace <workspace>]
 
     | reload-config [--no-gui | --dry-run]...
 

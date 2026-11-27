@@ -1,0 +1,68 @@
+= aerospace-apply-layout(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-apply-layout
+// tag::purpose[]
+:manpurpose: Replace the tiling tree of a workspace in one step
+// end::purpose[]
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace apply-layout [-h|--help] [--workspace <workspace>] --stdin
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}
+
+The command reads a layout from stdin in the JSON format that xref:commands.adoc#read-layout[read-layout] prints.
+Edit the tree that `read-layout` printed and send it back with the same `token` and `server-instance`.
+
+The command checks the whole request before it changes anything.
+It fails, and changes nothing, when:
+
+* `server-instance` is not the running server (AeroSpace restarted since the read)
+* `workspace` is not the target workspace
+* `token` does not match the current tree (the tree changed since the read)
+* the tree does not contain exactly the tiling windows of the workspace.
+The command doesn't move windows between workspaces, and doesn't change floating, minimized, hidden-app, or macOS native fullscreen windows.
+* normalization would change the tree.
+With `enable-normalization-flatten-containers`, a non-root container must have at least two children, and the root container can't have a container as its only child.
+With `enable-normalization-opposite-orientation-for-nested-containers`, a nested container must have the opposite orientation of its parent.
+* the workspace has tiling windows that are dead, or that macOS reports as invisible.
+For example, a window on another macOS Space, a background tab of a macOS native tab group, or any window while the screen is locked.
+The command keeps failing for the workspace until those windows are visible again.
+
+The focused window stays focused.
+If the new tree has the same shape as the current one and only window ids change, sizes are kept by position, not by window.
+Each position in the tree keeps its size, and a window that moves to another position takes the size of that position.
+Otherwise every container splits its space evenly.
+If the tree is the same as the current tree, the command changes nothing.
+
+// =========================================================== Options
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+
+--workspace <workspace>::
+include::./util/workspace-flag-desc.adoc[]
+
+--stdin:: Read the layout JSON from stdin. Mandatory.
+
+// =========================================================== Examples
+include::util/conditional-examples-header.adoc[]
+
+* Swap the first two windows of the focused workspace with `jq`:
++
+----
+aerospace read-layout | jq -c '.root.children |= ([.[1], .[0]] + .[2:])' | aerospace apply-layout --stdin
+----
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]
