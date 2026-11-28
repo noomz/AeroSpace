@@ -174,6 +174,13 @@ include::aerospace-list-workspaces.adoc[tags=synopsis]
 include::aerospace-list-workspaces.adoc[tags=purpose]
 include::aerospace-list-workspaces.adoc[tags=body]
 
+== list-workspace-templates
+----
+include::aerospace-list-workspace-templates.adoc[tags=synopsis]
+----
+include::aerospace-list-workspace-templates.adoc[tags=purpose]
+include::aerospace-list-workspace-templates.adoc[tags=body]
+
 == macos-native-fullscreen
 ----
 include::aerospace-macos-native-fullscreen.adoc[tags=synopsis]
@@ -258,6 +265,13 @@ include::aerospace-run-callback.adoc[tags=synopsis]
 ----
 include::aerospace-run-callback.adoc[tags=purpose]
 include::aerospace-run-callback.adoc[tags=body]
+
+== set-workspace-template
+----
+include::aerospace-set-workspace-template.adoc[tags=synopsis]
+----
+include::aerospace-set-workspace-template.adoc[tags=purpose]
+include::aerospace-set-workspace-template.adoc[tags=body]
 
 == split
 ----

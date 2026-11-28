@@ -95,6 +95,9 @@ let list_windows_help_generated = """
        OR: list-windows [-h|--help] --all [--format <output-format>] [--count] [--json]
        OR: list-windows [-h|--help] --focused [--format <output-format>] [--count] [--json]
     """
+let list_workspace_templates_help_generated = """
+    USAGE: list-workspace-templates [-h|--help] [--json]
+    """
 let list_workspaces_help_generated = """
     USAGE: list-workspaces [-h|--help] --monitor <monitor>... [--visible [no]] [--empty [no]] [--format <output-format>] [--count] [--json]
        OR: list-workspaces [-h|--help] --all [--format <output-format>] [--count] [--json]
@@ -149,6 +152,10 @@ let resize_help_generated = """
 let run_callback_help_generated = """
     USAGE: run-callback [-h|--help] [--for-every-window|--window-id <window-id>] on-window-detected
        OR: run-callback [-h|--help] (on-focus-changed|on-focused-monitor-changed)
+    """
+let set_workspace_template_help_generated = """
+    USAGE: set-workspace-template [-h|--help] --workspace <workspace> --stdin [--apply]
+       OR: set-workspace-template [-h|--help] --workspace <workspace> --apply
     """
 let split_help_generated = """
     USAGE: split [-h|--help] [--window-id <window-id>] (horizontal|vertical|opposite)

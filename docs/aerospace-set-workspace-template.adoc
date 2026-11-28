@@ -1,0 +1,89 @@
+= aerospace-set-workspace-template(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-set-workspace-template
+// tag::purpose[]
+:manpurpose: Set or apply the template of a workspace
+// end::purpose[]
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace set-workspace-template [-h|--help] --workspace <workspace> --stdin [--apply]
+aerospace set-workspace-template [-h|--help] --workspace <workspace> --apply
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}
+
+A template is the tiling tree a workspace should have, with slots that windows fill by app bundle ID.
+AeroSpace keeps the tiling windows of a templated workspace in the template shape:
+when a tiling window arrives on the workspace or leaves it, the first layout that includes the change already has the template shape.
+A manual rearrangement of the same windows is kept until the next arrival, departure, or `--apply`.
+
+Templates live in server memory.
+After AeroSpace restarts there are none, and the program that set them must set them again.
+
+`--stdin` reads the template as one line of JSON:
+
+[source,json]
+----
+{"version":1,"server-instance":"…","generation":3,"monitor":"any","root":{"type":"split","orientation":"h","layout":"tiles","children":[{"type":"slot","app-bundle-id":"com.apple.TextEdit"},{"type":"split","orientation":"v","layout":"tiles","children":[{"type":"slot","app-bundle-id":"com.apple.finder"},{"type":"slot","app-bundle-id":"com.apple.Safari"}]}]}}
+----
+
+* `server-instance` must be the running server.
+xref:commands.adoc#list-workspace-templates[list-workspace-templates --json] and xref:commands.adoc#read-layout[read-layout] print it.
+* `generation` orders the updates of a workspace's template.
+A generation lower than the stored one is rejected.
+The same generation is accepted only with the same template, and changes nothing.
+A higher generation with the same template changes nothing but the stored generation.
+* `monitor` (optional, default `any`) is `any`, `built-in` (the laptop's own display), or `portrait` (taller than wide).
+While the workspace's monitor doesn't match, the template is inactive and the workspace keeps normal placement.
+* `root` is a `split` with `orientation` (`h` or `v`), `layout` (`tiles` or `accordion`), and ordered `children`.
+A child is a `split` or a `slot` with an `app-bundle-id`.
+`null` clears the template, with the same generation rules.
+The stored generation stays, so an older update sent before the clear can't bring the template back.
+
+Each tiling window goes to the first slot, depth-first, whose app bundle ID matches.
+A slot holds any number of windows, ordered by window ID.
+Windows that match no slot go to the end of the root container in their current order.
+Empty slots are dropped, and the tree is normalized according to the `enable-normalization-*` settings.
+
+The template is inactive, and the workspace keeps normal placement, while the workspace has a tiling window that macOS reports as invisible
+(a window on another macOS Space or a background tab of a macOS native tab group),
+or while on-window-detected rules of one of its windows are running.
+xref:commands.adoc#list-workspace-templates[list-workspace-templates] shows the reason.
+
+Floating, minimized, hidden-app, and macOS native fullscreen windows are not part of the template.
+
+// =========================================================== Options
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+
+--workspace <workspace>:: The workspace. Mandatory.
+
+--stdin:: Read the template JSON from stdin.
+
+--apply::
+Project the template onto the workspace now, and change the tree only if it differs from the current one.
+Fails if the workspace has no template or the template is inactive.
+With `--stdin`, the template is stored first.
+
+// =========================================================== Examples
+include::util/conditional-examples-header.adoc[]
+
+* Rearrange the windows of workspace C into its template again:
++
+----
+aerospace set-workspace-template --workspace C --apply
+----
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]

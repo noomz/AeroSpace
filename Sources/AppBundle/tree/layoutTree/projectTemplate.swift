@@ -23,7 +23,6 @@ struct TemplateWindow: Equatable, Sendable {
 /// Unmatched windows go to the end of the root in their given order. Then empty splits are dropped, single-child
 /// splits collapse, a split nested in a split of the same orientation and layout merges into it, and a root whose
 /// only child is a split takes that split's place.
-// periphery:ignore - workspace templates will call it; until then only tests do
 func project(_ template: TemplateSplit, _ windows: [TemplateWindow]) -> LayoutSplit {
     var slots: [String] = []
     func collectSlots(_ split: TemplateSplit) {

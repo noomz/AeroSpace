@@ -83,6 +83,8 @@ aerospace -h;
     | run-callback [--for-every-window|--window-id <window_id>]... on-window-detected [--for-every-window|--window-id <window_id>]...
     | run-callback (on-focus-changed|on-focused-monitor-changed)
 
+    | set-workspace-template --workspace <workspace> (--stdin [--apply] | --apply)
+
     | split [--window-id <window_id>] (horizontal|vertical|opposite) [--window-id <window_id>]
 
     | swap [--swap-focus|--wrap-around|--window-id <window_id>]... (left|down|up|right|dfs-next|dfs-prev) [--swap-focus|--wrap-around|--window-id <window_id>]...
@@ -119,6 +121,8 @@ aerospace -h;
 
     | list-workspaces [<list_workspaces1_flag>]... --monitor <monitor_id>... [<list_workspaces1_flag>]...
     | list-workspaces [--format <output_format>|--count|--json]... (--all|--focused) [--format <output_format>|--count|--json]...
+
+    | list-workspace-templates [--json]
 
     | subscribe [--all|--no-send-initial] <event>... [--all|--no-send-initial]
     ;

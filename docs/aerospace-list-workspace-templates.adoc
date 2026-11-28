@@ -1,0 +1,41 @@
+= aerospace-list-workspace-templates(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-list-workspace-templates
+// tag::purpose[]
+:manpurpose: Print the workspace templates and the result of their last projection
+// end::purpose[]
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace list-workspace-templates [-h|--help] [--json]
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}
+
+Each line shows a workspace that has, or had, a template set with xref:commands.adoc#set-workspace-template[set-workspace-template]:
+its name, the stored generation, the result of the last projection, the monitor condition, and the template.
+
+The result is `applied` (the tree changed), `unchanged` (the tree already had the template shape),
+or `inactive` with the reason, for example the ID of an invisible window.
+A cleared template shows `no template`.
+
+// =========================================================== Options
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+
+--json::
+Print one line of JSON with `server-instance` (the running server, for the `set-workspace-template` payload)
+and `workspaces`: `workspace`, `generation`, `monitor`, `root` (`null` after a clear), and `last-result`.
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]
