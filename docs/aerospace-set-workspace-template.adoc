@@ -23,7 +23,12 @@ aerospace set-workspace-template [-h|--help] --workspace <workspace> --apply
 A template is the tiling tree a workspace should have, with slots that windows fill by app bundle ID.
 AeroSpace keeps the tiling windows of a templated workspace in the template shape:
 when a tiling window arrives on the workspace or leaves it, the first layout that includes the change already has the template shape.
-A manual rearrangement of the same windows is kept until the next arrival, departure, or `--apply`.
+A new or changed template applies at the next layout, which follows every command, so right after `--stdin`.
+A manual rearrangement of the same windows is kept until the next arrival, departure, template change, or `--apply`.
+Setting the same template again, even at a higher generation, keeps it.
+A command runs on the template tree: an arrival is projected before the command, so the command's change stays.
+On-window-detected rules that move, float, or close a window work as usual,
+but rules that only rearrange the tiles of a templated workspace are superseded by the template.
 
 Templates live in server memory.
 After AeroSpace restarts there are none, and the program that set them must set them again.
@@ -57,6 +62,14 @@ The template is inactive, and the workspace keeps normal placement, while the wo
 (a window on another macOS Space or a background tab of a macOS native tab group),
 or while on-window-detected rules of one of its windows are running.
 xref:commands.adoc#list-workspace-templates[list-workspace-templates] shows the reason.
+An arrival or departure while the monitor doesn't match or a window is invisible is not projected when that ends;
+the next arrival or departure, or `--apply`, projects it.
+An arrival held by running on-window-detected rules is projected once the rules end.
+
+After the screen is unlocked, AeroSpace restores the layout it saved when a window last closed, and the template keeps it
+until the next arrival or departure.
+A projection doesn't replace that saved layout,
+so a restore after unlock can bring back the layout from before a template change.
 
 Floating, minimized, hidden-app, and macOS native fullscreen windows are not part of the template.
 

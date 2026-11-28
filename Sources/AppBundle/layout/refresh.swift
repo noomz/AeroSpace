@@ -50,6 +50,8 @@ func runHeavyCompleteRefreshSession(
 
             await refreshModel_nonCancellable()
             try await refresh()
+            // After registration. On-window-detected rules run inside it, so a held workspace is projected by the settle refresh
+            projectWorkspaceTemplates()
             gcMonitors()
 
             updateTrayText()
@@ -82,6 +84,8 @@ func runLightSession<T>(
         let focusBefore = globalFocus.windowOrNil
 
         await refreshModel_nonCancellable()
+        // So the command acts on the template tree, and the layout below doesn't project over the command's change
+        if !event.isFocusFollowsMouse { projectWorkspaceTemplates() }
         let result = try await body()
         await refreshModel_nonCancellable()
 
@@ -169,6 +173,9 @@ enum OptimalHideCorner {
 @MainActor
 private func layoutWorkspaces() async throws {
     if screenSleepWakeInProgress { return }
+    // Before anything is drawn, so no layout shows an arriving or departing window outside its template slot.
+    // Before the exclusive tiling judgment too, so it judges the template tree
+    if TrayMenuModel.shared.isEnabled { projectWorkspaceTemplates() }
     await judgeExclusiveTilingBeforeDraw()
     if !TrayMenuModel.shared.isEnabled {
         for workspace in Workspace.all {
@@ -206,6 +213,7 @@ private func layoutWorkspaces() async throws {
     // to reduce flicker, first unhide visible workspaces, then hide invisible ones
     for monitor in monitors {
         let workspace = monitor.visibleWorkspace
+        projectWorkspaceTemplateIfWindowsChanged(workspace) // The previous monitor's layout awaits, and a window can bind meanwhile
         try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: monitor) // todo as!
         try await workspace.layoutWorkspaceUnlessRulesPending()
     }

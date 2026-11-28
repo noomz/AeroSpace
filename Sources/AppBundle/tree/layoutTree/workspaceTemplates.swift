@@ -173,6 +173,43 @@ func applyWorkspaceTemplate(_ workspace: Workspace) -> TemplateOutcome? {
     return outcome
 }
 
+/// Projects the template of every templated workspace whose tiling windows changed since its template last saw them,
+/// visible or not. Sessions call it right after the model refresh, so a command acts on the template tree, and
+/// `layoutWorkspaces` calls it before it unhides or lays out anything, so the first layout that includes an arriving
+/// window already has the template shape. Synchronous: nothing can bind a window between the read and the commit
+@MainActor
+func projectWorkspaceTemplates() {
+    for workspace in Workspace.all {
+        projectWorkspaceTemplateIfWindowsChanged(workspace)
+    }
+}
+
+/// A manual rearrangement keeps the same tiling windows, so it is kept until a window arrives or leaves. Never resets
+/// the closed windows cache: like upstream's own automatic placement, a projection is not a user's layout change
+@MainActor
+func projectWorkspaceTemplateIfWindowsChanged(_ workspace: Workspace) {
+    guard let entry = workspaceTemplates[workspace.name], let template = entry.template else { return }
+    if entry.membership != workspace.tilingWindowIds {
+        applyWorkspaceTemplate(workspace)
+        return
+    }
+    // Same windows: nothing to project, but the outcome follows the monitor and the windows' visibility
+    if let reason = templateInactiveReason(template, on: workspace) {
+        workspaceTemplates[workspace.name]?.lastOutcome = .inactive(reason)
+    } else if case .inactive = entry.lastOutcome {
+        workspaceTemplates[workspace.name]?.lastOutcome = .unchanged
+    }
+}
+
+/// The closed windows cache restore just rebuilt `workspace` from its snapshot. Its template takes the windows the
+/// snapshot put back as seen, so the restored layout is kept. Any other window, such as one that arrived while the
+/// screen was locked, stays a change, and the next pass projects it
+@MainActor
+func adoptRestoredTemplateMembership(_ workspace: Workspace) {
+    guard workspaceTemplates[workspace.name]?.template != nil else { return }
+    workspaceTemplates[workspace.name]?.membership = workspace.tilingWindowIds
+}
+
 extension Workspace {
     @MainActor var tilingWindowIds: Set<OpaqueWindowId> { rootTilingContainer.allLeafWindowsRecursive.map(\.windowId).toSet() }
 }

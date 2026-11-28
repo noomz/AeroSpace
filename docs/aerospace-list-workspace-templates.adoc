@@ -22,7 +22,9 @@ aerospace list-workspace-templates [-h|--help] [--json]
 Each line shows a workspace that has, or had, a template set with xref:commands.adoc#set-workspace-template[set-workspace-template]:
 its name, the stored generation, the result of the last projection, the monitor condition, and the template.
 
-The result is `applied` (the tree changed), `unchanged` (the tree already had the template shape),
+The result is `applied` (the tree changed),
+`unchanged` (the template left the tree as it was: it already had the template shape,
+or no window arrived or left since the template last saw the windows),
 or `inactive` with the reason, for example the ID of an invisible window.
 A cleared template shows `no template`.
 

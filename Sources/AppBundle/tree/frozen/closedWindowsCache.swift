@@ -71,14 +71,18 @@ struct FrozenWorkspace: Sendable {
     isScreenLocked = false
 }
 
-@MainActor func restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: Window) async throws -> Bool {
+/// `windowById` resolves windows by id regardless of where they are bound. Unit tests pass their own
+@MainActor func restoreClosedWindowsCacheIfNeeded(
+    newlyDetectedWindow: Window,
+    windowById: (OpaqueWindowId) -> Window? = { MacWindow.get(byId: $0) },
+) async throws -> Bool {
     guard screenWasLockedSinceCaching,
           let floatingLayout = closedWindowsCache.floatingLayouts[newlyDetectedWindow.windowId] else { return false }
     newlyDetectedWindow.initialFloatingLayout = floatingLayout
     let monitors = globalUnsortedMonitorInfos
     let topLeftCornerToMonitorInfo = monitors.grouped { $0.rect.topLeftCorner }
     // Resolve the windows before the restore detaches any tree
-    let windows: [OpaqueWindowId: Window] = closedWindowsCache.floatingLayouts.keys.reduce(into: [:]) { $0[$1] = MacWindow.get(byId: $1) }
+    let windows: [OpaqueWindowId: Window] = closedWindowsCache.floatingLayouts.keys.reduce(into: [:]) { $0[$1] = windowById($1) }
 
     for monitor in closedWindowsCache.monitors {
         for frozenWorkspace in monitor.workspaces {
@@ -96,6 +100,7 @@ struct FrozenWorkspace: Sendable {
             let potentialOrphans = prevRoot.allLeafWindowsRecursive
             prevRoot.unbindFromParent()
             bindFrozenContainer(frozenWorkspace.rootTilingNode, parent: workspace, index: INDEX_BIND_LAST) { windows[$0] }
+            adoptRestoredTemplateMembership(workspace) // Before the orphans below, which stay a change for the template
             for window in (potentialOrphans - workspace.rootTilingContainer.allLeafWindowsRecursive) {
                 try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
             }
