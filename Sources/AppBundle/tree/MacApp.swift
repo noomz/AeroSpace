@@ -117,7 +117,7 @@ final class MacApp: AbstractApp {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         guard let nativeWindowId = windowIdMapping.forward[windowId] else { return }
         _ = withWindowAsync(windowId, .cancellable) { [windows] window, job in
-            guard let closeButton = window.get(Ax.closeButtonAttr) else { return }
+            guard let closeButton = window.getIndividual(Ax.closeButtonAttr) else { return }
             if AXUIElementPerformAction(closeButton.cast, kAXPressAction as CFString) == .success {
                 windows.threadGuarded.removeValue(forKey: nativeWindowId)
             }
@@ -126,7 +126,7 @@ final class MacApp: AbstractApp {
 
     func getAxSize(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> CGSize? {
         try await withWindow(windowId, cm) { window, job in
-            window.get(Ax.sizeAttr)
+            window.getIndividual(Ax.sizeAttr)
         }
     }
 
@@ -135,7 +135,7 @@ final class MacApp: AbstractApp {
         let nativeWindowId = try await thread?.runInLoop(cm) { [nsApp, axApp, windows] (job) -> UInt32? in
             guard let axApp = axApp.threadGuardedIfAlive else { return nil }
             guard var windowsValue = windows.threadGuardedIfAlive else { return nil }
-            let window = try axApp.get(Ax.focusedWindowAttr)
+            let window = try axApp.getIndividual(Ax.focusedWindowAttr)
                 .flatMap { try windowsValue.getOrRegisterAxWindow(windowId: $0.windowId, $0.ax.cast, nsApp, job) }
             windows.threadGuarded = windowsValue
             return window?.windowId
@@ -197,20 +197,20 @@ final class MacApp: AbstractApp {
 
     func getAxWindowsCount(_ cm: CancellationMode) async throws -> Int? {
         try await thread?.runInLoop(cm) { [axApp] job in
-            axApp.threadGuardedIfAlive?.get(Ax.windowsAttr)?.count
+            axApp.threadGuardedIfAlive?.getIndividual(Ax.windowsAttr)?.count
         }
     }
 
     func getAxRect(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> Rect? {
-        try await withWindow(windowId, cm) { window, job in
-            try AppBundle::getAxRect(window: window, job: job)
+        try await withWindow(windowId, cm) { window, _ in
+            AppBundle::getAxRect(window: window)
         }
     }
 
     func getAxRectForTermination(_ windowId: OpaqueWindowId) -> Rect? {
         let future = CompletableFuture<Rect?>()
-        let job = withWindowAsync(windowId, .nonCancellable) { window, job in
-            future.complete(try AppBundle::getAxRect(window: window, job: job))
+        let job = withWindowAsync(windowId, .nonCancellable) { window, _ in
+            future.complete(AppBundle::getAxRect(window: window))
         }
         return switch job.isCancelled {
             case true: nil
@@ -265,27 +265,27 @@ final class MacApp: AbstractApp {
 
     func getAxTitle(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> String? {
         try await withWindow(windowId, cm) { window, job in
-            window.get(Ax.titleAttr)
+            window.getIndividual(Ax.titleAttr)
         }
     }
 
     func isMacosNativeFullscreen(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> Bool? {
         try await withWindow(windowId, cm) { window, job in
-            window.get(Ax.isFullscreenAttr)
+            window.getIndividual(Ax.isFullscreenAttr)
         }
     }
 
     func isMacosNativeMinimized(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> Bool? {
         try await withWindow(windowId, cm) { window, job in
-            window.get(Ax.minimizedAttr)
+            window.getIndividual(Ax.minimizedAttr)
         }
     }
 
     func getMacosWindowNativeState(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> MacosWindowNativeState? {
         try await withWindow(windowId, cm) { window, job in
-            if window.get(Ax.isFullscreenAttr) == true { return .nativeFullscreen }
-            try job.checkCancellation()
-            if window.get(Ax.minimizedAttr) == true { return .nativeMinimized }
+            let (isFullscreen, isMinimized) = window.getMultiple(Ax.isFullscreenAttr, Ax.minimizedAttr)
+            if isFullscreen == true { return .nativeFullscreen }
+            if isMinimized == true { return .nativeMinimized }
             return .normal
         }
     }
@@ -345,10 +345,10 @@ final class MacApp: AbstractApp {
             return [:]
         }
         guard let thread else { return [:] }
-        var aliveOrInvisible = try await thread
-            .runInLoop(.cancellable) { [nsApp, windows, axApp, bgTabsScheduledForPrune] (job) -> [UInt32: WindowLifeStatus] in
-                guard let windowsValue = windows.threadGuardedIfAlive else { return [:] }
-                guard let axApp = axApp.threadGuardedIfAlive else { return [:] }
+        var (aliveOrInvisible, fingerprints) = try await thread
+            .runInLoop(.cancellable) { [nsApp, windows, axApp, bgTabsScheduledForPrune] (job) -> ([UInt32: WindowLifeStatus], [UInt32: AxNativeTabGroupFingerprint]) in
+                guard let windowsValue = windows.threadGuardedIfAlive else { return ([:], [:]) }
+                guard let axApp = axApp.threadGuardedIfAlive else { return ([:], [:]) }
                 var aliveOrInvisible: [UInt32: AxWindow] = windowsValue.filter { !bgTabsScheduledForPrune.contains($0.key) }
                 var aliveWindowIds: Set<UInt32> = []
                 // Second line of defence against lock screen. See the first line of defence: closedWindowsCache
@@ -360,19 +360,22 @@ final class MacApp: AbstractApp {
                     }
                 }
 
-                for (id, window) in axApp.get(Ax.windowsAttr) ?? [] {
+                for (id, window) in axApp.getIndividual(Ax.windowsAttr) ?? [] {
                     try job.checkCancellation()
                     try aliveOrInvisible.getOrRegisterAxWindow(windowId: id, window, nsApp, job)
                     aliveWindowIds.insert(id)
                 }
 
                 windows.threadGuarded = aliveOrInvisible
-                return aliveOrInvisible.keys.associate(with: { it in aliveWindowIds.contains(it) ? .alive : .invisible })
+                return (
+                    aliveOrInvisible.keys.associate(with: { it in aliveWindowIds.contains(it) ? .alive : .invisible }),
+                    aliveOrInvisible.mapValues(\.fingerprint),
+                )
             }
         bgTabsScheduledForPrune = []
         windowsCount = aliveOrInvisible.count
 
-        nonidempotentNativeTabSwapHeuristic(&aliveOrInvisible)
+        nonidempotentNativeTabSwapHeuristic(&aliveOrInvisible, fingerprints)
 
         var aliveOrInvisibleMap: [OpaqueWindowId: WindowLifeStatus] = [:]
         for (id, lifeStatus) in aliveOrInvisible {
@@ -388,18 +391,26 @@ final class MacApp: AbstractApp {
 
     private var bgTabsScheduledForPrune: Set<UInt32> = []
     private var lifeStatusesOfLastRefresh: [UInt32: WindowLifeStatus] = [:]
-    @MainActor private func nonidempotentNativeTabSwapHeuristic(_ aliveOrInvisible: inout [UInt32: WindowLifeStatus]) {
+    private var fingerprintsOfLastRefresh: [UInt32: AxNativeTabGroupFingerprint] = [:]
+    @MainActor private func nonidempotentNativeTabSwapHeuristic(
+        _ aliveOrInvisible: inout [UInt32: WindowLifeStatus],
+        _ fingerprints: [UInt32: AxNativeTabGroupFingerprint],
+    ) {
         let noLongerAlive = lifeStatusesOfLastRefresh.filter { (id, lifeStatus) in lifeStatus == .alive && aliveOrInvisible[id] != .alive }
         let becameAlive = aliveOrInvisible.filter { (id, lifeStatus) in lifeStatus == .alive && lifeStatusesOfLastRefresh[id] != .alive }
-        lifeStatusesOfLastRefresh = aliveOrInvisible
         if let backgroundTabId = noLongerAlive.singleOrNil()?.key,
-           let frontmostTabId = becameAlive.singleOrNil()?.key
+           let frontmostTabId = becameAlive.singleOrNil()?.key,
+           let backgroundTabFingerprint = fingerprintsOfLastRefresh[backgroundTabId],
+           backgroundTabFingerprint == fingerprints[frontmostTabId]
         {
             let tabGroupWindowId = getOrRegisterOpaqueWindowId(backgroundTabId)
             windowIdMapping.put(tabGroupWindowId, frontmostTabId)
             aliveOrInvisible[backgroundTabId] = nil
             bgTabsScheduledForPrune.insert(backgroundTabId)
         }
+
+        lifeStatusesOfLastRefresh = aliveOrInvisible
+        fingerprintsOfLastRefresh = fingerprints
     }
 
     private func destroy() async {
@@ -447,15 +458,25 @@ private func raiseAndActivate(_ window: AXUIElement, _ nsApp: NSRunningApplicati
     }
 }
 
+// periphery:ignore - Equatable
+private struct AxNativeTabGroupFingerprint: Equatable, Sendable {
+    var axSubrole: String
+    var hasCloseButton: Bool
+    var hasFullscreenButton: Bool
+    var hasMinimizeButton: Bool
+}
+
 private final class AxWindow {
     let windowId: UInt32
     let ax: AXUIElement
+    let fingerprint: AxNativeTabGroupFingerprint
     // periphery:ignore
     private let axSubscriptions: [AxSubscription] // keep subscriptions in memory
 
-    private init(windowId: UInt32, _ ax: AXUIElement, _ axSubscriptions: [AxSubscription]) {
+    private init(windowId: UInt32, _ ax: AXUIElement, _ fingerprint: AxNativeTabGroupFingerprint, _ axSubscriptions: [AxSubscription]) {
         self.windowId = windowId
         self.ax = ax
+        self.fingerprint = fingerprint
         assert(!axSubscriptions.isEmpty)
         self.axSubscriptions = axSubscriptions
     }
@@ -467,7 +488,20 @@ private final class AxWindow {
             (resizedObs, [kAXResizedNotification]),
         ]
         let subscriptions = try unsafe AxSubscription.bulkSubscribe(nsApp, ax, job, handlers)
-        return !subscriptions.isEmpty ? AxWindow(windowId: windowId, ax, subscriptions) : nil
+        if subscriptions.isEmpty { return nil }
+        let (subrole, closeButton, fullscreenButton, minimizeButton) = ax.getMultiple(
+            Ax.subroleAttr,
+            Ax.closeButtonAttr,
+            Ax.fullscreenButtonAttr,
+            Ax.minimizeButtonAttr,
+        )
+        let fingerprint = AxNativeTabGroupFingerprint(
+            axSubrole: subrole ?? "",
+            hasCloseButton: closeButton != nil,
+            hasFullscreenButton: fullscreenButton != nil,
+            hasMinimizeButton: minimizeButton != nil,
+        )
+        return AxWindow(windowId: windowId, ax, fingerprint, subscriptions)
     }
 }
 
@@ -493,10 +527,9 @@ extension [UInt32: AxWindow] {
     }
 }
 
-private func getAxRect(window: AXUIElement, job: RunLoopJob) throws -> Rect? {
-    guard let topLeftCorner = window.get(Ax.topLeftCornerAttr) else { return nil }
-    try job.checkCancellation()
-    guard let size = window.get(Ax.sizeAttr) else { return nil }
+private func getAxRect(window: AXUIElement) -> Rect? {
+    let (topLeftCorner, size) = window.getMultiple(Ax.topLeftCornerAttr, Ax.sizeAttr)
+    guard let topLeftCorner, let size else { return nil }
     return Rect(topLeftX: topLeftCorner.x, topLeftY: topLeftCorner.y, width: size.width, height: size.height)
 }
 
@@ -514,7 +547,7 @@ private func setFrame(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?,
 // References: https://github.com/koekeishiya/yabai/commit/3fe4c77b001e1a4f613c26f01ea68c0f09327f3a
 //             https://github.com/rxhanson/Rectangle/pull/285
 private func disableAnimations<T>(app: AXUIElement, _ job: RunLoopJob, _ body: () throws -> T) throws -> T {
-    let wasEnabled = app.get(Ax.enhancedUserInterfaceAttr) == true
+    let wasEnabled = app.getIndividual(Ax.enhancedUserInterfaceAttr) == true
     if wasEnabled {
         app.set(Ax.enhancedUserInterfaceAttr, false)
     }
