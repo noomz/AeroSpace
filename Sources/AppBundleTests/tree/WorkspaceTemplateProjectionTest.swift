@@ -28,7 +28,8 @@ struct WorkspaceTemplateProjectionTest {
     @Test func arrivalLandsInItsSlotBeforeTheFirstLayout() async throws {
         let workspace = await setUpC()
         // Normal placement binds the new window after the most recent one: h[1, 3, 2]
-        let finderWindow = templateWindow(2, finder, on: workspace)
+        // The fork's TestWindow ignores setAxFrame without a start rect
+        let finderWindow = TestWindow.new(id: 2, parent: workspace.rootTilingContainer, rect: Rect(topLeftX: 0, topLeftY: 0, width: 1, height: 1), app: TestApp.other(finder))
         projectWorkspaceTemplates()
         assertEquals(tree(workspace), h(w(1), v(w(2), w(3))).asSplit)
         try await workspace.layoutWorkspace()
@@ -155,9 +156,16 @@ struct WorkspaceTemplateProjectionTest {
         assertEquals(tree(workspace), v(w(1), w(2)).asSplit)
     }
 
+    /// The fork restores the cache only after a lock since caching
+    private func lockScreen() {
+        onScreenLocked()
+        cacheClosedWindowIfNeeded()
+        onScreenUnlocked()
+    }
+
     /// Lock: every window dies, the first death caches the world. Unlock: each returning window restores it
     private func lockAndUnlock(_ windows: [Window], returnTo focused: Workspace) async throws {
-        cacheClosedWindowIfNeeded()
+        lockScreen()
         for window in windows { window.unbindFromParent() }
         projectWorkspaceTemplates()
         for window in windows {
@@ -202,7 +210,7 @@ struct WorkspaceTemplateProjectionTest {
         let focused = globalFocus.workspace
         let returning = [Window.get(byId: 1).orDie(), Window.get(byId: 3).orDie()]
         swapWindows(mruDominant: returning[0], returning[1])
-        cacheClosedWindowIfNeeded() // lock
+        lockScreen()
         for window in returning { window.unbindFromParent() }
         templateWindow(2, finder, on: workspace) // opens before the unlock, and no layout runs in between
         for window in returning {
@@ -217,7 +225,7 @@ struct WorkspaceTemplateProjectionTest {
     @Test func aWorkspaceTheRestoreDidNotRebuildStillProjectsItsArrival() async throws {
         _ = await setUpC()
         let focused = globalFocus.workspace
-        cacheClosedWindowIfNeeded() // a window closes
+        lockScreen()
         let d = Workspace.get(byName: "D")
         templateWindow(5, finder, on: d)
         await setTemplate("D", TemplateSplit(orientation: .v, layout: .tiles, children: [.slot(appBundleId: safari), .slot(appBundleId: finder)]))
@@ -286,8 +294,9 @@ struct WorkspaceTemplateDrawPathTest {
         // layoutRecursive stays private to its file, so nothing else can lay out a subtree
         let layoutFile = try String(contentsOf: projectRoot.appending(path: "Sources/AppBundle/layout/layoutRecursive.swift"), encoding: .utf8)
         #expect(layoutFile.contains("fileprivate func layoutRecursive("))
-        // Tiling frames: layoutRecursive. Others: floating (unhideFromCorner, LayoutCommand size restore), corner hiding
-        assertEquals(try callers(of: #"(^|[^A-Za-z])setAxFrame\("#), ["layoutRecursive.swift": 3, "MacWindow.swift": 3, "LayoutCommand.swift": 1])
+        // Tiling frames: layoutRecursive. Others: floating (unhideFromCorner, private Space monitor move, Window size restore),
+        // corner hiding
+        assertEquals(try callers(of: #"(^|[^A-Za-z])setAxFrame\("#), ["layoutRecursive.swift": 3, "MacWindow.swift": 4, "Window.swift": 1])
     }
 
     @Test func sessionsProjectBeforeTheCommandRuns() throws {
@@ -310,14 +319,16 @@ struct WorkspaceTemplateDrawPathTest {
     @Test func layoutWorkspacesProjectsBeforeItDraws() throws {
         let source = try String(contentsOf: projectRoot.appending(path: "Sources/AppBundle/layout/refresh.swift"), encoding: .utf8)
         let body = try #require(source.range(of: "private func layoutWorkspaces()").map { String(source[$0.upperBound...]) })
+        // The fork projects above judgeExclusiveTilingBeforeDraw, so the exclusive tiling judgment sees the template tree
+        let project = try #require(body.range(of: "projectWorkspaceTemplates()"))
+        let judge = try #require(body.range(of: "await judgeExclusiveTilingBeforeDraw()"))
         let enabled = try #require(body.range(of: "        return\n    }\n").map { String(body[$0.upperBound...]) })
-        let project = try #require(enabled.range(of: "projectWorkspaceTemplates()"))
         let recheck = try #require(enabled.range(of: "projectWorkspaceTemplateIfWindowsChanged(workspace)"))
-        let unhide = try #require(enabled.range(of: "unhideFromCorner()"))
+        let unhide = try #require(enabled.range(of: "try await unhide(workspace.allLeafWindowsRecursive"))
         let layout = try #require(enabled.range(of: "layoutWorkspaceUnlessRulesPending()"))
-        #expect(project.lowerBound < recheck.lowerBound)
+        #expect(project.lowerBound < judge.lowerBound)
         #expect(recheck.lowerBound < unhide.lowerBound)
         #expect(unhide.lowerBound < layout.lowerBound)
-        #expect(!enabled[..<project.lowerBound].contains("await"), "nothing may suspend before the projection")
+        #expect(!body[..<project.lowerBound].contains("await"), "nothing may suspend before the projection")
     }
 }
