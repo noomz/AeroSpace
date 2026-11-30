@@ -166,11 +166,13 @@ func applyWorkspaceTemplate(_ workspace: Workspace) -> TemplateOutcome? {
     }
     workspaceTemplates[workspace.name]?.lastOutcome = outcome
     switch outcome {
-        // Pending rules are about to move or float the window, and their settle refresh projects the result
-        case .inactive(.rulesPending): break
+        // Transient: pending rules are about to move or float the window, and the lock screen or a background tab hides
+        // a window for a while. The windows stay unseen, so the first pass once they settle or show projects any
+        // arrival or departure made meanwhile
+        case .inactive(.rulesPending), .inactive(.invisibleWindow): break
         // An inactive template that was projected before takes the windows as seen too, so it reacts only to changes
         // made while it is active. One that never was applies once it is active
-        case .inactive(.monitorConditionUnmet), .inactive(.invisibleWindow):
+        case .inactive(.monitorConditionUnmet):
             if workspaceTemplates[workspace.name]?.membership != nil {
                 workspaceTemplates[workspace.name]?.membership = workspace.tilingWindowIds
             }

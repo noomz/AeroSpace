@@ -63,8 +63,10 @@ The template is inactive, and the workspace keeps normal placement, while the wo
 (a window on another macOS Space or a background tab of a macOS native tab group),
 or while on-window-detected rules of one of its windows are running.
 xref:commands.adoc#list-workspace-templates[list-workspace-templates] shows the reason.
-Once the template has been projected, an arrival or departure while the monitor doesn't match or a window is invisible
-is not projected when that ends; the next arrival or departure, or `--apply`, projects it.
+Once the template has been projected, an arrival or departure while the monitor doesn't match
+is not projected when the monitor matches again; the next arrival or departure, or `--apply`, projects it.
+An arrival or departure while a window is invisible (for example behind the lock screen)
+is projected once every window is visible again.
 A template set while inactive applies once it is active.
 An arrival held by running on-window-detected rules is projected once the rules end.
 

@@ -83,7 +83,7 @@ struct WorkspaceTemplateProjectionTest {
         assertEquals(tree(workspace), h(w(1), v(w(2), w(3))).asSplit)
     }
 
-    @Test func arrivalWhileInactiveIsNotProjectedOnceActiveAgain() async {
+    @Test func arrivalWhileAWindowIsInvisibleIsProjectedOnceAllAreVisible() async {
         let workspace = await setUpC()
         Window.get(byId: 3).orDie().lifeStatus = .invisible
         templateWindow(2, finder, on: workspace)
@@ -92,10 +92,30 @@ struct WorkspaceTemplateProjectionTest {
         assertEquals(workspaceTemplates["C"]?.lastOutcome, .inactive(.invisibleWindow(3)))
         Window.get(byId: 3).orDie().lifeStatus = .alive
         projectWorkspaceTemplates()
-        assertEquals(tree(workspace), h(w(1), w(3), w(2)).asSplit)
-        assertEquals(workspaceTemplates["C"]?.lastOutcome, .unchanged)
-        assertEquals(await runCmd("set-workspace-template --workspace C --apply").exitCode.rawValue, 0)
         assertEquals(tree(workspace), h(w(1), v(w(2), w(3))).asSplit)
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .applied)
+    }
+
+    /// The lock screen makes every window invisible. A window that closes meanwhile leaves its split with one child,
+    /// and the first pass after unlock projects the windows that are left
+    @Test func departureWhileWindowsAreInvisibleIsProjectedOnceAllAreVisible() async {
+        let workspace = await setUpC()
+        templateWindow(2, finder, on: workspace)
+        projectWorkspaceTemplates()
+        assertEquals(tree(workspace), h(w(1), v(w(2), w(3))).asSplit)
+        Window.get(byId: 1).orDie().lifeStatus = .invisible
+        Window.get(byId: 3).orDie().lifeStatus = .invisible
+        Window.get(byId: 2).orDie().unbindFromParent()
+        projectWorkspaceTemplates()
+        assertEquals(tree(workspace), h(w(1), v(w(3))).asSplit)
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .inactive(.invisibleWindow(1)))
+        Window.get(byId: 1).orDie().lifeStatus = .alive
+        projectWorkspaceTemplates()
+        assertEquals(tree(workspace), h(w(1), v(w(3))).asSplit, additionalMsg: "one window is still invisible")
+        Window.get(byId: 3).orDie().lifeStatus = .alive
+        projectWorkspaceTemplates()
+        assertEquals(tree(workspace), h(w(1), w(3)).asSplit)
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .applied)
     }
 
     @Test func templateSetWhileInactiveAppliesOnceActive() async {
