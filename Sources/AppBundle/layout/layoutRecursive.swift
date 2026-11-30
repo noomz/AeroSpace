@@ -4,6 +4,7 @@ import Common
 extension Workspace {
     @MainActor
     func layoutWorkspace() async throws { // todo revisit API
+        rootTilingContainer.refreshLifeStatusRecursive() // Window statuses may have changed since normalizeContainers
         if isEffectivelyEmpty { return }
         let rect = workspaceMonitorInfo.visibleRectPaddedByOuterGaps
         // If monitors are aligned vertically and the monitor below has smaller width, then macOS may not allow the
