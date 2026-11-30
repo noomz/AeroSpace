@@ -164,6 +164,14 @@ struct WorkspaceTemplateCommandTest {
         assertEquals(result.stderr, ["Workspace 'C' has no template"])
     }
 
+    @Test func clearingWithApplySucceeds() async {
+        await setTemplate("C", threeAppTemplate)
+        let result = await setTemplate("C", nil, generation: 2, apply: true)
+        assertEquals(result.exitCode.rawValue, 0)
+        assertEquals(result.stderr, [])
+        assertNil(workspaceTemplates["C"]?.template)
+    }
+
     @Test func invisibleWindowKeepsNormalPlacement() async {
         let workspace = Workspace.get(byName: "C")
         templateWindow(1, safari, on: workspace)

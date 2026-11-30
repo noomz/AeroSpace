@@ -27,6 +27,7 @@ A new or changed template applies at the next layout, which follows every comman
 A manual rearrangement of the same windows is kept until the next arrival, departure, template change, or `--apply`.
 Setting the same template again, even at a higher generation, keeps it.
 A command runs on the template tree: an arrival is projected before the command, so the command's change stays.
+In a list of commands, such as a binding's, each command runs on the tree the previous one left, projected.
 On-window-detected rules that move, float, or close a window work as usual,
 but rules that only rearrange the tiles of a templated workspace are superseded by the template.
 
@@ -62,8 +63,9 @@ The template is inactive, and the workspace keeps normal placement, while the wo
 (a window on another macOS Space or a background tab of a macOS native tab group),
 or while on-window-detected rules of one of its windows are running.
 xref:commands.adoc#list-workspace-templates[list-workspace-templates] shows the reason.
-An arrival or departure while the monitor doesn't match or a window is invisible is not projected when that ends;
-the next arrival or departure, or `--apply`, projects it.
+Once the template has been projected, an arrival or departure while the monitor doesn't match or a window is invisible
+is not projected when that ends; the next arrival or departure, or `--apply`, projects it.
+A template set while inactive applies once it is active.
 An arrival held by running on-window-detected rules is projected once the rules end.
 
 After the screen is unlocked, AeroSpace restores the layout it saved when a window last closed, and the template keeps it
@@ -85,7 +87,7 @@ include::./util/conditional-options-header.adoc[]
 --apply::
 Project the template onto the workspace now, and change the tree only if it differs from the current one.
 Fails if the workspace has no template or the template is inactive.
-With `--stdin`, the template is stored first.
+With `--stdin`, the template is stored first, and a `null` root clears it and succeeds with nothing to apply.
 
 // =========================================================== Examples
 include::util/conditional-examples-header.adoc[]

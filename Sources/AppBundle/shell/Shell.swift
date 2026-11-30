@@ -120,7 +120,8 @@ extension Shell where T == any Command {
 
 @MainActor private func runShellOr(_ commands: [Shell<any Command>], _ env: CmdEnv, _ io: CmdIo) async -> Int32ExitCode {
     var exitCode = Int32ExitCode(rawValue: EXIT_CODE_TWO)
-    for command in commands {
+    for (i, command) in commands.enumerated() {
+        if i > 0 { projectWorkspaceTemplatesBetweenCommands() }
         exitCode = await command.run(env, io)
         if exitCode.rawValue == 0 { break }
     }
@@ -129,7 +130,8 @@ extension Shell where T == any Command {
 
 @MainActor private func runShellAnd(_ commands: [Shell<any Command>], _ env: CmdEnv, _ io: CmdIo) async -> Int32ExitCode {
     var exitCode = Int32ExitCode(rawValue: EXIT_CODE_ZERO)
-    for command in commands {
+    for (i, command) in commands.enumerated() {
+        if i > 0 { projectWorkspaceTemplatesBetweenCommands() }
         exitCode = await command.run(env, io)
         if exitCode.rawValue != 0 { break }
     }
@@ -138,7 +140,8 @@ extension Shell where T == any Command {
 
 @MainActor private func runShellSeq(_ commands: [Shell<any Command>], _ env: CmdEnv, _ io: CmdIo) async -> Int32ExitCode {
     var exitCode = Int32ExitCode(rawValue: EXIT_CODE_ZERO)
-    for command in commands {
+    for (i, command) in commands.enumerated() {
+        if i > 0 { projectWorkspaceTemplatesBetweenCommands() }
         exitCode = await command.run(env, io)
     }
     return exitCode
@@ -152,7 +155,8 @@ extension Shell where T == any Command {
     var rightmostNonZeroExitCode = Int32ExitCode(rawValue: EXIT_CODE_ZERO)
     var io: CmdIo = CmdIoForwardingStdin(stdin: originalIo)
     var lastStdout = [String]()
-    for command in commands {
+    for (i, command) in commands.enumerated() {
+        if i > 0 { projectWorkspaceTemplatesBetweenCommands() }
         let exitCode = await command.run(env, io)
         originalIo.stderr += io.stderr
         lastStdout = io.stdout
@@ -163,4 +167,11 @@ extension Shell where T == any Command {
     }
     originalIo.out(lastStdout)
     return rightmostNonZeroExitCode
+}
+
+/// The session projects only before the first command, so a command that changes the tiling windows of a templated
+/// workspace is projected before the next one, which then acts on the template tree. Not in focus-follows-mouse
+/// sessions, like the session's own projection
+@MainActor private func projectWorkspaceTemplatesBetweenCommands() {
+    if refreshSessionEvent?.isFocusFollowsMouse != true { projectWorkspaceTemplates() }
 }

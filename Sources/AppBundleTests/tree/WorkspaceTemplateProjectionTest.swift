@@ -98,6 +98,32 @@ struct WorkspaceTemplateProjectionTest {
         assertEquals(tree(workspace), h(w(1), v(w(2), w(3))).asSplit)
     }
 
+    @Test func templateSetWhileInactiveAppliesOnceActive() async {
+        let workspace = Workspace.get(byName: "C")
+        templateWindow(3, safari, on: workspace).lifeStatus = .invisible
+        templateWindow(1, textEdit, on: workspace)
+        await setTemplate("C", threeAppTemplate)
+        projectWorkspaceTemplates()
+        assertEquals(tree(workspace), h(w(3), w(1)).asSplit)
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .inactive(.invisibleWindow(3)))
+        await setTemplate("C", threeAppTemplate, generation: 2) // a re-push while inactive
+        projectWorkspaceTemplates()
+        Window.get(byId: 3).orDie().lifeStatus = .alive
+        projectWorkspaceTemplates()
+        assertEquals(tree(workspace), h(w(1), w(3)).asSplit)
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .applied)
+    }
+
+    @Test func aRejectedCommitIsReportedUntilTheWindowsChange() async {
+        let workspace = await setUpC()
+        workspaceTemplates["C"]?.lastOutcome = .inactive(.commitRejected("rejected"))
+        projectWorkspaceTemplates()
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .inactive(.commitRejected("rejected")))
+        templateWindow(2, finder, on: workspace)
+        projectWorkspaceTemplates()
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .applied)
+    }
+
     @Test func invisibleWindowAloneDoesNotUndoAManualLayout() async {
         let workspace = await setUpC()
         swapWindows(mruDominant: Window.get(byId: 1).orDie(), Window.get(byId: 3).orDie())
@@ -139,6 +165,20 @@ struct WorkspaceTemplateProjectionTest {
         let moved = tree(workspace)
         #expect(moved != h(w(1), v(w(2), w(3))).asSplit)
         projectWorkspaceTemplates() // the layout after the command
+        assertEquals(tree(workspace), moved)
+    }
+
+    @Test func eachCommandOfAListActsOnTheTemplateTree() async {
+        let workspace = await setUpC()
+        let finderWindow = templateWindow(2, finder, on: workspace)
+        finderWindow.bindAsFloatingWindow(to: workspace)
+        projectWorkspaceTemplates() // the session start, before the list
+        assertTrue(finderWindow.focusWindow())
+        // One session runs the whole list, as for a binding's commands
+        assertEquals(await runCmd("layout tiling; move left").exitCode.rawValue, 0)
+        let moved = tree(workspace)
+        #expect(moved != h(w(1), v(w(2), w(3))).asSplit)
+        projectWorkspaceTemplates() // the layout after the list
         assertEquals(tree(workspace), moved)
     }
 
@@ -220,6 +260,23 @@ struct WorkspaceTemplateProjectionTest {
         assertEquals(workspaceTemplates["C"]?.membership, [1, 3])
         projectWorkspaceTemplates()
         assertEquals(tree(workspace), h(w(1), v(w(2), w(3))).asSplit)
+    }
+
+    @Test func restoreIsNotReportedAsAProjection() async throws {
+        let workspace = await setUpC()
+        let focused = globalFocus.workspace
+        templateWindow(2, finder, on: workspace)
+        projectWorkspaceTemplates()
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .applied)
+        let ids: [OpaqueWindowId] = [1, 2, 3]
+        let returning = ids.map { Window.get(byId: $0).orDie() }
+        cacheClosedWindowIfNeeded() // lock
+        for window in returning { window.unbindFromParent() }
+        for window in returning {
+            window.bind(to: focused.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            assertTrue(try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) { id in returning.first { $0.windowId == id } })
+        }
+        assertEquals(workspaceTemplates["C"]?.lastOutcome, .unchanged)
     }
 
     @Test func aWorkspaceTheRestoreDidNotRebuildStillProjectsItsArrival() async throws {

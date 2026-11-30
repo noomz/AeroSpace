@@ -24,8 +24,9 @@ its name, the stored generation, the result of the last projection, the monitor 
 
 The result is `applied` (the tree changed),
 `unchanged` (the template left the tree as it was: it already had the template shape,
-or no window arrived or left since the template last saw the windows),
+or no window arrived or left since the template last saw the windows, or the layout was restored after unlock),
 or `inactive` with the reason, for example the ID of an invisible window.
+A rejected commit stays shown until a window arrives or leaves, or the template changes.
 A cleared template shows `no template`.
 
 // =========================================================== Options

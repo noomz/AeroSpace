@@ -7,8 +7,11 @@ struct SetWorkspaceTemplateCommand: Command {
 
     func run(_ env: CmdEnv, _ io: CmdIo) -> BinaryExitCode {
         let name = args.workspaceName.orDie().raw
-        if args.commonState.explicitStdinFlag == true, case .failure(let msg) = setWorkspaceTemplate(io.readStdin(), workspace: name) {
-            return .fail(io.err(msg))
+        if args.commonState.explicitStdinFlag == true {
+            if case .failure(let msg) = setWorkspaceTemplate(io.readStdin(), workspace: name) {
+                return .fail(io.err(msg))
+            }
+            if workspaceTemplates[name]?.template == nil { return .succ } // A null root cleared it: nothing to apply
         }
         if !args.apply { return .succ }
         switch applyWorkspaceTemplate(Workspace.get(byName: name)) {

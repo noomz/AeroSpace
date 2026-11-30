@@ -165,10 +165,17 @@ func applyWorkspaceTemplate(_ workspace: Workspace) -> TemplateOutcome? {
         }
     }
     workspaceTemplates[workspace.name]?.lastOutcome = outcome
-    // An inactive template takes the windows as seen too, so it reacts only to changes made while it is active. Pending
-    // rules are the exception: they are about to move or float the window, and their settle refresh projects the result
-    if outcome != .inactive(.rulesPending) {
-        workspaceTemplates[workspace.name]?.membership = workspace.tilingWindowIds
+    switch outcome {
+        // Pending rules are about to move or float the window, and their settle refresh projects the result
+        case .inactive(.rulesPending): break
+        // An inactive template that was projected before takes the windows as seen too, so it reacts only to changes
+        // made while it is active. One that never was applies once it is active
+        case .inactive(.monitorConditionUnmet), .inactive(.invisibleWindow):
+            if workspaceTemplates[workspace.name]?.membership != nil {
+                workspaceTemplates[workspace.name]?.membership = workspace.tilingWindowIds
+            }
+        case .applied, .unchanged, .inactive(.commitRejected):
+            workspaceTemplates[workspace.name]?.membership = workspace.tilingWindowIds
     }
     return outcome
 }
@@ -193,7 +200,9 @@ func projectWorkspaceTemplateIfWindowsChanged(_ workspace: Workspace) {
         applyWorkspaceTemplate(workspace)
         return
     }
-    // Same windows: nothing to project, but the outcome follows the monitor and the windows' visibility
+    // Same windows: nothing to project, but the outcome follows the monitor and the windows' visibility. A rejected
+    // commit stays reported until the windows or the template change
+    if case .inactive(.commitRejected) = entry.lastOutcome { return }
     if let reason = templateInactiveReason(template, on: workspace) {
         workspaceTemplates[workspace.name]?.lastOutcome = .inactive(reason)
     } else if case .inactive = entry.lastOutcome {
@@ -208,6 +217,7 @@ func projectWorkspaceTemplateIfWindowsChanged(_ workspace: Workspace) {
 func adoptRestoredTemplateMembership(_ workspace: Workspace) {
     guard workspaceTemplates[workspace.name]?.template != nil else { return }
     workspaceTemplates[workspace.name]?.membership = workspace.tilingWindowIds
+    workspaceTemplates[workspace.name]?.lastOutcome = .unchanged // The restore, not the template, built the tree
 }
 
 extension Workspace {
