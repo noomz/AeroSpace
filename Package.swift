@@ -104,6 +104,8 @@ let package = Package(
                 .target(name: "AppBundle"),
                 .target(name: "Macros"),
             ],
+            // Read by path, see TemplateProjectionFixtureTest
+            exclude: ["tree/fixtures"],
             swiftSettings: swiftSettings,
         ),
     ],
