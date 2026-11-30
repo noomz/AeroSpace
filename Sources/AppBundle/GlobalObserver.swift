@@ -108,7 +108,14 @@ enum GlobalObserver {
             Task.startUnstructured { @MainActor in onScreenLocked() }
         }
         dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in
-            Task.startUnstructured { @MainActor in onScreenUnlocked() }
+            Task.startUnstructured { @MainActor in
+                onScreenUnlocked()
+                guard TrayMenuModel.shared.isEnabled else { return }
+                scheduleCancellableCompleteRefreshSession(.globalObserver("com.apple.screenIsUnlocked"))
+                // A workspace that still waits for a window that closed behind the lock is laid out once the wait ends
+                try? await Task.sleep(for: windowsReturnHoldCap)
+                scheduleCancellableCompleteRefreshSession(.globalObserver("com.apple.screenIsUnlocked"))
+            }
         }
 
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in

@@ -213,6 +213,7 @@ private func layoutWorkspaces() async throws {
     // to reduce flicker, first unhide visible workspaces, then hide invisible ones
     for monitor in monitors {
         let workspace = monitor.visibleWorkspace
+        if isWaitingForWindowsToReturn(workspace) { continue } // Its windows stay where the lock screen left them
         projectWorkspaceTemplateIfWindowsChanged(workspace) // The previous monitor's layout awaits, and a window can bind meanwhile
         try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: monitor) // todo as!
         try await workspace.layoutWorkspaceUnlessRulesPending()

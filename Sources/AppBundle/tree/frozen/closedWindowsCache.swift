@@ -20,6 +20,11 @@ import Common
 /// not a window that came back from the lock screen. Restoring the cache in that case moves the new window (and
 /// everything else in the cache) to wherever the dead window used to be. https://github.com/nikitabobko/AeroSpace/issues/2234
 @MainActor private var screenWasLockedSinceCaching = false
+/// Counts screen locks, so a snapshot can tell whether it was taken behind the latest one
+@MainActor private var screenLockCount = 0
+/// The screenLockCount when the snapshot was taken behind the lock screen, or nil when it was taken while unlocked
+@MainActor private var snapshotScreenLockCount: Int? = nil
+@MainActor private var lastScreenUnlock: ContinuousClock.Instant? = nil
 
 struct FrozenMonitor: Sendable {
     let visibleWorkspace: String
@@ -52,7 +57,9 @@ struct FrozenWorkspace: Sendable {
 @MainActor func cacheClosedWindowIfNeeded() {
     let windows = Workspace.all.flatMap(\.allLeafWindowsRecursive)
     if windows.allSatisfy({ closedWindowsCache.floatingLayouts[$0.windowId] != nil }) {
-        return // already cached
+        // Already cached. The snapshot also covers the windows dying behind this lock
+        if isScreenLocked { snapshotScreenLockCount = screenLockCount }
+        return
     }
     closedWindowsCache = FrozenWorld(
         monitors: Monitor.all.map(FrozenMonitor.init),
@@ -60,15 +67,55 @@ struct FrozenWorkspace: Sendable {
     )
     // If the screen is locked, the window died because of the lock screen (or at least it's indistinguishable from it)
     screenWasLockedSinceCaching = isScreenLocked
+    snapshotScreenLockCount = isScreenLocked ? screenLockCount : nil
 }
 
 @MainActor func onScreenLocked() {
     isScreenLocked = true
+    screenLockCount += 1
     screenWasLockedSinceCaching = true
 }
 
-@MainActor func onScreenUnlocked() {
+@MainActor func onScreenUnlocked(at now: ContinuousClock.Instant = .now) {
     isScreenLocked = false
+    lastScreenUnlock = now
+}
+
+/// The longest a workspace waits for its windows after an unlock. See: isWaitingForWindowsToReturn
+let windowsReturnHoldCap: Duration = .seconds(5)
+
+/// Whether `workspace` should not be unhidden or laid out yet, because windows that died behind the latest lock screen
+/// are not back.
+///
+/// After an unlock, windows come back one by one: the focus lookup of any session registers the focused window first,
+/// and its return restores the snapshot with only the windows that are back so far. A layout in between draws that
+/// partial tree, for example the focused window alone at full size. The wait ends once every window of the
+/// workspace's snapshot is bound again, or `windowsReturnHoldCap` after the unlock, for a window that really closed.
+@MainActor func isWaitingForWindowsToReturn(_ workspace: Workspace, now: ContinuousClock.Instant = .now) -> Bool {
+    guard !isScreenLocked,
+          snapshotScreenLockCount == screenLockCount,
+          let lastScreenUnlock, now - lastScreenUnlock < windowsReturnHoldCap,
+          let frozen = closedWindowsCache.monitors.lazy.flatMap(\.workspaces).first(where: { $0.name == workspace.name })
+    else { return false }
+    let bound = workspace.allLeafWindowsRecursive.map(\.windowId).toSet()
+    return frozen.windowIds.contains { !bound.contains($0) }
+}
+
+extension FrozenWorkspace {
+    fileprivate var windowIds: [OpaqueWindowId] {
+        rootTilingNode.windowIdsRecursive + floatingWindows.map(\.id) + macosUnconventionalWindows.map(\.id)
+    }
+}
+
+extension FrozenContainer {
+    fileprivate var windowIdsRecursive: [OpaqueWindowId] {
+        children.flatMap {
+            switch $0 {
+                case .window(let window): [window.id]
+                case .container(let container): container.windowIdsRecursive
+            }
+        }
+    }
 }
 
 /// `windowById` resolves windows by id regardless of where they are bound. Unit tests pass their own
@@ -127,4 +174,5 @@ struct FrozenWorkspace: Sendable {
 @MainActor func resetClosedWindowsCache() {
     closedWindowsCache = FrozenWorld(monitors: [], floatingLayouts: [:])
     screenWasLockedSinceCaching = false
+    snapshotScreenLockCount = nil
 }
