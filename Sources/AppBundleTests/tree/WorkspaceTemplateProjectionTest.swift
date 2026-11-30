@@ -270,7 +270,7 @@ struct WorkspaceTemplateProjectionTest {
         assertEquals(workspaceTemplates["C"]?.lastOutcome, .applied)
         let ids: [OpaqueWindowId] = [1, 2, 3]
         let returning = ids.map { Window.get(byId: $0).orDie() }
-        cacheClosedWindowIfNeeded() // lock
+        lockScreen()
         for window in returning { window.unbindFromParent() }
         for window in returning {
             window.bind(to: focused.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
