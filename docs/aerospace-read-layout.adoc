@@ -1,0 +1,50 @@
+= aerospace-read-layout(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-read-layout
+// tag::purpose[]
+:manpurpose: Print the tiling tree of a workspace as JSON
+// end::purpose[]
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace read-layout [-h|--help] [--workspace <workspace>]
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}
+
+The output is one line of JSON that xref:commands.adoc#apply-layout[apply-layout] accepts.
+Sending it back unchanged is a no-op.
+
+[source,json]
+----
+{"root":{"children":[{"type":"window","window-id":1},{"children":[{"type":"window","window-id":2},{"type":"window","window-id":3}],"layout":"tiles","orientation":"v","type":"split"}],"layout":"tiles","orientation":"h","type":"split"},"server-instance":"…","token":"…","version":1,"workspace":"C"}
+----
+
+* `root` is the root container: a `split` with `orientation` (`h` or `v`), `layout` (`tiles` or `accordion`), and ordered `children`.
+A child is a `split` or a `window` with its `window-id`.
+* `token` identifies the tree: its orientations, layouts, and window order.
+Window sizes and focus are not part of it.
+* `server-instance` identifies the running AeroSpace server.
+It changes when AeroSpace restarts.
+
+Floating, minimized, hidden-app, and macOS native fullscreen windows are not part of the tree.
+
+// =========================================================== Options
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+
+--workspace <workspace>::
+include::./util/workspace-flag-desc.adoc[]
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]

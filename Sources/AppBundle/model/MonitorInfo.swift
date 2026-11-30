@@ -7,6 +7,7 @@ private struct MonitorInfoImpl {
     let rect: Rect
     let visibleRect: Rect
     let isMain: Bool
+    let isBuiltIn: Bool
 }
 
 extension MonitorInfoImpl: MonitorInfo {
@@ -24,6 +25,8 @@ protocol MonitorInfo: AeroAny {
     var width: CGFloat { get }
     var height: CGFloat { get }
     var isMain: Bool { get }
+    /// The laptop's own display
+    var isBuiltIn: Bool { get }
 }
 
 final class LazyMonitorInfo: MonitorInfo {
@@ -52,6 +55,8 @@ final class LazyMonitorInfo: MonitorInfo {
     var visibleRect: Rect {
         _visibleRect ?? screen.visibleRect.also { _visibleRect = $0 }
     }
+
+    var isBuiltIn: Bool { screen.isBuiltInDisplay }
 }
 
 // Note to myself: Don't use NSScreen.main, it's garbage
@@ -66,11 +71,17 @@ extension NSScreen {
             rect: rect,
             visibleRect: visibleRect,
             isMain: isMainScreen,
+            isBuiltIn: isBuiltInDisplay,
         )
     }
 
     fileprivate var isMainScreen: Bool {
         frame.minX == 0 && frame.minY == 0
+    }
+
+    fileprivate var isBuiltInDisplay: Bool {
+        guard let id = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+        return CGDisplayIsBuiltin(id.uint32Value) != 0
     }
 
     /// The property is a replacement for Apple's crazy ``frame``
@@ -92,6 +103,7 @@ private let testMonitorInfo = MonitorInfoImpl(
     rect: testMonitorInfoRect,
     visibleRect: testMonitorInfoRect,
     isMain: true,
+    isBuiltIn: false,
 )
 
 var mainMonitorInfo: MonitorInfo {

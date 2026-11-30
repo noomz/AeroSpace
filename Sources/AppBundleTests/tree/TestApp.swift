@@ -16,6 +16,22 @@ final class TestApp: AbstractApp {
         self.name = rawAppBundleId
     }
 
+    @MainActor private static var otherApps: [String: TestApp] = [:]
+
+    private init(pid: Int32, bundleId: String) {
+        self.pid = pid
+        self.rawAppBundleId = bundleId
+        self.name = bundleId
+    }
+
+    /// Another app, for tests that tell apps apart by bundle id. Focus stays tracked by `shared`
+    @MainActor static func other(_ bundleId: String) -> TestApp {
+        if let existing = otherApps[bundleId] { return existing }
+        let app = TestApp(pid: Int32(1000 + otherApps.count), bundleId: bundleId)
+        otherApps[bundleId] = app
+        return app
+    }
+
     var _windows: [Window] = []
     var windows: [Window] {
         get { _windows }

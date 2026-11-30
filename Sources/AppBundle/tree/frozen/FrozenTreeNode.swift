@@ -12,6 +12,13 @@ struct FrozenContainer: Sendable {
     let orientation: Orientation
     let weight: CGFloat
 
+    init(children: [FrozenTreeNode], layout: Layout, orientation: Orientation, weight: CGFloat) {
+        self.children = children
+        self.layout = layout
+        self.orientation = orientation
+        self.weight = weight
+    }
+
     @MainActor init(_ container: TilingContainer) {
         children = container.children.map {
             switch $0.nodeCases {
@@ -37,6 +44,11 @@ struct FrozenContainer: Sendable {
 struct FrozenWindow: Sendable {
     let id: OpaqueWindowId
     let weight: CGFloat
+
+    init(id: OpaqueWindowId, weight: CGFloat) {
+        self.id = id
+        self.weight = weight
+    }
 
     @MainActor init(_ window: Window) {
         id = window.windowId
