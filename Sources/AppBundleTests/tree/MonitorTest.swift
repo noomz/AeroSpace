@@ -11,6 +11,7 @@ private struct StaleMonitorInfo: MonitorInfo {
     var width: CGFloat { rect.width }
     var height: CGFloat { rect.height }
     let isMain = false
+    let isBuiltIn = false
 }
 
 @MainActor
