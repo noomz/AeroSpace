@@ -112,7 +112,7 @@ struct WorkspaceTemplateProjectionTest {
     @Test func heldWorkspaceIsSkippedThenProjectedAfterItsRulesSettle() async {
         let workspace = await setUpC()
         let ruled = templateWindow(2, finder, on: workspace)
-        await withRulesPending(ruled, onSettled: {}) {
+        await withRulesPending(ruled) {
             projectWorkspaceTemplates()
             assertEquals(tree(workspace), h(w(1), w(3), w(2)).asSplit)
             assertEquals(workspaceTemplates["C"]?.lastOutcome, .inactive(.rulesPending))

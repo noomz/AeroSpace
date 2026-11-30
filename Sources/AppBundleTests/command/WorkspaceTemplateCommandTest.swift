@@ -210,7 +210,7 @@ struct WorkspaceTemplateCommandTest {
         let ruled = templateWindow(2, textEdit, on: workspace)
         await setTemplate("C", threeAppTemplate)
         let before = LayoutSplit(workspace.rootTilingContainer)
-        await withRulesPending(ruled, onSettled: {}) {
+        await withRulesPending(ruled) {
             assertEquals(await runCmd("set-workspace-template --workspace C --apply").exitCode.rawValue, failExitCode)
         }
         assertEquals(LayoutSplit(workspace.rootTilingContainer), before)
