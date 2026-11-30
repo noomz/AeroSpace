@@ -217,4 +217,65 @@ struct ClosedWindowsCacheTest {
         let restored = try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window)
         assertTrue(restored, sourceLocation: sourceLocation)
     }
+
+    /// h[1, v(2, 3)] dies behind the lock screen, then the screen is unlocked
+    private func lockWithNestedWorkspace() -> (Workspace, ContinuousClock.Instant) {
+        let workspace = Workspace.get(byName: name)
+        workspace.rootTilingContainer.apply {
+            TestWindow.new(id: 1, parent: $0)
+            TilingContainer.newVTiles(parent: $0, adaptiveWeight: 1).apply {
+                TestWindow.new(id: 2, parent: $0)
+                TestWindow.new(id: 3, parent: $0)
+            }
+        }
+        onScreenLocked()
+        cacheClosedWindowIfNeeded() // The lock screen makes AeroSpace think that the windows died
+        for window in workspace.allLeafWindowsRecursive { window.unbindFromParent() }
+        let unlock = ContinuousClock.now
+        onScreenUnlocked(at: unlock)
+        return (workspace, unlock)
+    }
+
+    /// A window comes back after the unlock and restores the snapshot with the windows that are back so far
+    private func windowReturns(_ id: OpaqueWindowId, to workspace: Workspace, _ returned: inout [OpaqueWindowId: Window]) async throws {
+        let window = TestWindow.new(id: id, parent: workspace.rootTilingContainer)
+        returned[id] = window
+        let lookup = returned
+        assertTrue(try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) { lookup[$0] })
+    }
+
+    /// The focused window comes back first. Laying out before the others are back draws it alone at full size
+    @Test func workspaceWaitsUntilEveryWindowIsBackAfterUnlock() async throws {
+        let (workspace, unlock) = lockWithNestedWorkspace()
+        var returned: [OpaqueWindowId: Window] = [:]
+        try await windowReturns(2, to: workspace, &returned)
+        assertTrue(isWaitingForWindowsToReturn(workspace, now: unlock + .milliseconds(500)))
+        try await windowReturns(1, to: workspace, &returned)
+        try await windowReturns(3, to: workspace, &returned)
+        assertFalse(isWaitingForWindowsToReturn(workspace, now: unlock + .milliseconds(500)))
+        assertEquals(workspace.rootTilingContainer.layoutDescription, .h_tiles([.window(1), .v_tiles([.window(2), .window(3)])]))
+    }
+
+    /// A window that really closed behind the lock screen never comes back, so the wait is capped
+    @Test func aWindowThatClosedBehindTheLockHoldsTheWorkspaceOnlyUntilTheCap() async throws {
+        let (workspace, unlock) = lockWithNestedWorkspace()
+        var returned: [OpaqueWindowId: Window] = [:]
+        try await windowReturns(1, to: workspace, &returned)
+        try await windowReturns(2, to: workspace, &returned)
+        assertTrue(isWaitingForWindowsToReturn(workspace, now: unlock + .seconds(2)))
+        assertFalse(isWaitingForWindowsToReturn(workspace, now: unlock + windowsReturnHoldCap))
+    }
+
+    /// The cache is kept after a restore. A window that closes later must not make the next unlock wait
+    @Test func aSnapshotFromAnEarlierLockDoesNotHoldTheNextUnlock() async throws {
+        let (workspace, _) = lockWithNestedWorkspace()
+        var returned: [OpaqueWindowId: Window] = [:]
+        for id: OpaqueWindowId in [1, 2, 3] { try await windowReturns(id, to: workspace, &returned) }
+        cacheClosedWindowIfNeeded() // Window 3 closes normally
+        returned[3]?.unbindFromParent()
+        onScreenLocked()
+        let unlock = ContinuousClock.now
+        onScreenUnlocked(at: unlock)
+        assertFalse(isWaitingForWindowsToReturn(workspace, now: unlock + .milliseconds(500)))
+    }
 }
