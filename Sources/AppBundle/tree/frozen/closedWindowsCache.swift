@@ -70,6 +70,10 @@ struct FrozenWorkspace: Sendable {
     snapshotScreenLockCount = isScreenLocked ? screenLockCount : nil
 }
 
+@MainActor func isInClosedWindowsCache(_ windowId: OpaqueWindowId) -> Bool {
+    closedWindowsCache.floatingLayouts[windowId] != nil
+}
+
 @MainActor func onScreenLocked() {
     isScreenLocked = true
     screenLockCount += 1
