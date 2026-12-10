@@ -13,10 +13,11 @@ import Common
     for node in macosPopupWindowsContainer.children {
         let popup = (node as! MacWindow)
         let windowLevel = try await popup.getWindowLevel(.cancellable)
-        if try await popup.isWindowHeuristic(windowLevel, .cancellable) {
+        if try await popup.isWindowHeuristic(windowLevel, .cancellable) == .succ(true) {
             try await withRulesPending(popup) {
-                try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable)
-                await runOnWindowDetected(ifConventional: popup)
+                if case .succ = try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable) {
+                    await runOnWindowDetected(ifConventional: popup)
+                }
             }
         }
     }
@@ -63,14 +64,18 @@ import Common
     _ cm: CancellationMode,
 ) async throws {
     window.layoutReason = .standard
+    var relayoutResult: ResOrTimeout<Void> = .succ(())
     switch prevParentKind {
         case .floatingWindowsContainer:
             window.bindAsFloatingWindow(to: workspace)
         case .tilingContainer:
-            try await window.relayoutWindow(on: workspace, cm, forceTile: true)
+            relayoutResult = try await window.relayoutWindow(on: workspace, cm, forceTile: true)
         case .macosPopupWindowsContainer: // Since the window was minimized/fullscreened it was mistakenly detected as popup. Relayout the window
-            try await window.relayoutWindow(on: workspace, cm)
+            relayoutResult = try await window.relayoutWindow(on: workspace, cm)
         case .macosMinimizedWindowsContainer, .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer: // wtf case, should never be possible. But If encounter it, let's just re-layout window
-            try await window.relayoutWindow(on: workspace, cm)
+            relayoutResult = try await window.relayoutWindow(on: workspace, cm)
+    }
+    if case .timeout = relayoutResult {
+        window.layoutReason = .macos(prevParentKind: prevParentKind)
     }
 }

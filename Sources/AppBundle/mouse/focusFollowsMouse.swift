@@ -113,9 +113,9 @@ private nonisolated func axWindowUnderMouse(_ location: Point) async -> NativeWi
     }
     guard let element else { return nil }
     // Some elements (Electron, Qt, web content) lack kAXWindowAttribute; the private API resolves them directly
-    let window = element.getIndividual(Ax.parentWindowRecursive) ?? element
+    let window = element.getIndividual(Ax.parentWindowRecursive).valueOrNil ?? element
     var pid: pid_t = 0
-    guard let nativeWindowId = window.containingNativeWindowId(),
+    guard let nativeWindowId = window.containingNativeWindowId().valueOrNil,
           unsafe AXUIElementGetPid(window, &pid) == .success
     else { return nil }
     return NativeWindowHit(nativeWindowId: nativeWindowId, pid: pid)

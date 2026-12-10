@@ -30,7 +30,7 @@ private struct Fixture: Decodable {
 struct TemplateProjectionFixtureTest {
     @Test func everyCaseProjectsToItsCanonicalExpectedTree() throws {
         let data = try Data(contentsOf: fixtureUrl)
-        let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let sha = SHA256.hash(data: data).map { unsafe String(format: "%02x", $0) }.joined()
         assertEquals(sha, fixtureSha256, additionalMsg: """
             \(fixtureUrl.path) is not the pinned copy of aerospace-responsive tests/fixtures/template-projection.json. \
             Change both copies together, then update the pin

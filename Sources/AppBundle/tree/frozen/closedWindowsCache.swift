@@ -153,7 +153,7 @@ extension FrozenContainer {
             bindFrozenContainer(frozenWorkspace.rootTilingNode, parent: workspace, index: INDEX_BIND_LAST) { windows[$0] }
             adoptRestoredTemplateMembership(workspace) // Before the orphans below, which stay a change for the template
             for window in (potentialOrphans - workspace.rootTilingContainer.allLeafWindowsRecursive) {
-                try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
+                _ = try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
             }
         }
 
