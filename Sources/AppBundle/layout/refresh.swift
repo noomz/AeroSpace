@@ -221,7 +221,9 @@ private func layoutWorkspaces() async throws {
     }
     let privateSpace = config.hideWindowsInPrivateSpace ? PrivateSpace.getOrCreate() : nil
     for workspace in Workspace.all where !workspace.isVisible {
-        let monitor = workspace.workspaceMonitorInfo
+        // hotfix: A concurrent refresh session may garbage collect the workspace while this loop is suspended
+        // todo: drop this hotfix after we linearize all sessions
+        guard let monitor = workspace.nodeMonitorInfo else { continue }
         // Skip windows in special macOS states - they're already invisible/handled by macOS
         // and their position was already saved when entering the macOS state
         let windows = (workspace.allLeafWindowsRecursive as! [MacWindow]).filter { // todo as!

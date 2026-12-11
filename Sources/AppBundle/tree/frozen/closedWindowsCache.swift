@@ -43,9 +43,11 @@ struct FrozenWorkspace: Sendable {
     let rootTilingNode: FrozenContainer
     let floatingWindows: [FrozenWindow]
     let macosUnconventionalWindows: [FrozenWindow]
+    let mostRecentWindowId: OpaqueWindowId?
 
     @MainActor init(_ workspace: Workspace) {
         name = workspace.name
+        mostRecentWindowId = workspace.mostRecentWindowRecursive?.windowId
         rootTilingNode = FrozenContainer(workspace.rootTilingContainer)
         floatingWindows = workspace.floatingWindows.map(FrozenWindow.init)
         macosUnconventionalWindows =
@@ -154,6 +156,11 @@ extension FrozenContainer {
             adoptRestoredTemplateMembership(workspace) // Before the orphans below, which stay a change for the template
             for window in (potentialOrphans - workspace.rootTilingContainer.allLeafWindowsRecursive) {
                 _ = try await window.relayoutWindow(on: workspace, .cancellable, forceTile: true)
+            }
+            if let mostRecentWindow = frozenWorkspace.mostRecentWindowId.flatMap({ MacWindow.get(byId: $0) }),
+               mostRecentWindow.nodeWorkspace == workspace
+            {
+                mostRecentWindow.markAsMostRecentChild()
             }
         }
 
