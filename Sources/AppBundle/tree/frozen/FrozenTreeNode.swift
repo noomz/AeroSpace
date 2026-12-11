@@ -13,8 +13,11 @@ struct FrozenContainer: Sendable {
     let orientation: Orientation
     let weight: CGFloat
 
-    init(children: [FrozenTreeNode], layout: Layout, orientation: Orientation, weight: CGFloat) {
+    /// For constructed containers (apply-layout) there is no live MRU to replay; empty keeps the
+    /// bind order as the MRU order, which is what this path did before d3baa2f8.
+    init(children: [FrozenTreeNode], layout: Layout, orientation: Orientation, weight: CGFloat, childIndicesInMruOrder: [Int] = []) {
         self.children = children
+        self.childIndicesInMruOrder = childIndicesInMruOrder
         self.layout = layout
         self.orientation = orientation
         self.weight = weight
