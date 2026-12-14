@@ -46,6 +46,9 @@ import Common
         }
         if !willMutate { continue }
         let fresh = try await window.getMacosWindowNativeState(cm)
+        // The read above awaits, so a CLI command can cancel this session or detach the window meanwhile.
+        try checkCancellation(cm)
+        guard window.parent != nil else { continue }
         let freshIsMacosFullscreen = fresh == .nativeFullscreen
         let freshIsMacosMinimized = fresh == .nativeMinimized
         let freshIsMacosWindowOfHiddenApp = !freshIsMacosFullscreen && !freshIsMacosMinimized &&
