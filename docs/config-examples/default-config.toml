@@ -83,8 +83,9 @@ focus-follows-mouse.edge-inset = 0
 # While the focused floating window covers at least this percent of its monitor's width and height,
 # hovering windows around it on that monitor doesn't take focus away from it. 0 disables it
 focus-follows-mouse.floating-cover-percent = 0
-# When true, hovering a window whose frame completely contains the focused window
-# does not take focus away from it, so the smaller focused window stays visible.
+# When true, hovering a window whose frame contains the focused window does not take focus
+# away from it, so the smaller focused window stays visible. The focused window may stick out
+# up to 4 points, and any part of it outside the safe area (screen minus outer gaps) is ignored.
 focus-follows-mouse.ignore-enclosing-window = true
 # While one of these apps is frontmost, hover does not move focus.
 # Fallback when the key is omitted: SecurityAgent, LocalAuthentication.UIAgent, authorizationhost,
