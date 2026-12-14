@@ -205,6 +205,8 @@ final class MacApp: AbstractApp {
     func setAxFrame(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { [axApp] window, job in
+            if isFrameSatisfied(window, topLeft, size) { return }
+            try job.checkCancellation()
             try disableAnimations(app: axApp.threadGuarded, job) {
                 try setFrame(window, topLeft, size, job)
             }
@@ -215,8 +217,10 @@ final class MacApp: AbstractApp {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         let semaphore = DispatchSemaphore(value: 0)
         let job = withWindowAsync(windowId, .nonCancellable) { [axApp] window, job in
-            try? disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job)
+            if !isFrameSatisfied(window, topLeft, size) {
+                try? disableAnimations(app: axApp.threadGuarded, job) {
+                    try setFrame(window, topLeft, size, job)
+                }
             }
             semaphore.signal()
         }
@@ -606,8 +610,8 @@ private func isFrameSatisfied(_ window: AXUIElement, _ topLeft: Point?, _ size: 
     }
 }
 
+/// Callers check `isFrameSatisfied` first, outside `disableAnimations`, so a no-op skips the app-level AX writes too.
 private func setFrame(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob) throws {
-    if isFrameSatisfied(window, topLeft, size) { return }
     // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
     //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
     if let size { window.set(Ax.sizeAttr, size) }
