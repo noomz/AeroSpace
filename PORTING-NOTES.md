@@ -22,7 +22,7 @@ diverged from upstream ~Jul 2025, so items were ported file-by-file, not cherry-
 
 | # | Item | Where |
 |---|---|---|
-| 2 | `debugLog` `@autoclosure` + env gate (`AEROSPACE_DEBUG_LOG`), no `DateFormatter`/`URL` per call; `printStderr` helper | `Sources/Common/util/commonUtil.swift` |
+| 2 | ~~`debugLog` `@autoclosure` + env gate~~ dropped after review 2026-12-14: nothing upstream calls it, and the `nonisolated(unsafe)` flag + `os_log` fail strict memory safety | — |
 | 3 | Tray `@Published` writes only on change (`setIfChanged`) — stops `MenuBarExtra` re-rasterizing every refresh | `Sources/AppBundle/ui/TrayMenuModel.swift` (`updateTrayText`) |
 | 5a | Per-app + per-window 1s AX timeout (`axMessagingTimeout`), complementing upstream's system-wide default | `Sources/AppBundle/tree/MacApp.swift` (registration thread, `AxWindow.new`) |
 | 5b | Negative-cache backoff for failed app registration: 1s → ×2 → 30s ceiling, keyed by `launchDate` (pid-reuse safe) | `Sources/AppBundle/tree/MacApp.swift` (`failedPids`) |
