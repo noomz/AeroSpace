@@ -172,9 +172,7 @@ final class MacApp: AbstractApp {
     func setAxFrame(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         setFrameJobs[windowId] = withWindowAsync(windowId, .cancellable) { [axApp] window, job in
-            try disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job)
-            }
+            try setFrame(app: axApp.threadGuarded, window: window, topLeft, size, job)
         }
     }
 
@@ -182,9 +180,7 @@ final class MacApp: AbstractApp {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         let semaphore = DispatchSemaphore(value: 0)
         let job = withWindowAsync(windowId, .nonCancellable) { [axApp] window, job in
-            try? disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job)
-            }
+            try? setFrame(app: axApp.threadGuarded, window: window, topLeft, size, job)
             semaphore.signal()
         }
         switch job.isCancelled {
@@ -550,27 +546,88 @@ private func getAxRect(window: AXUIElement) -> Rect? {
     return Rect(topLeftX: topLeftCorner.x, topLeftY: topLeftCorner.y, width: size.width, height: size.height)
 }
 
-private func setFrame(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob) throws {
-    // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
-    //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
-    if let size { window.set(Ax.sizeAttr, size) }
+protocol AxFrameWindowIO {
+    func getTopLeftCorner() -> Point?
+    func getSize() -> CGSize?
+    func getTopLeftAndSize() -> (Point?, CGSize?)
+    func setTopLeftCorner(_ point: Point)
+    func setSize(_ size: CGSize)
+}
+
+protocol AxAppAnimationIO {
+    func isEnhancedUserInterfaceEnabled() -> Bool
+    func setEnhancedUserInterface(_ enabled: Bool)
+}
+
+extension AXUIElement: AxFrameWindowIO {
+    func getTopLeftCorner() -> Point? { getIndividual(Ax.topLeftCornerAttr).valueOrNil }
+    func getSize() -> CGSize? { getIndividual(Ax.sizeAttr).valueOrNil }
+    func getTopLeftAndSize() -> (Point?, CGSize?) {
+        let (pos, sz) = getMultiple(Ax.topLeftCornerAttr, Ax.sizeAttr)
+        return (pos.valueOrNil, sz.valueOrNil)
+    }
+    func setTopLeftCorner(_ point: Point) { set(Ax.topLeftCornerAttr, point) }
+    func setSize(_ size: CGSize) { set(Ax.sizeAttr, size) }
+}
+
+extension AXUIElement: AxAppAnimationIO {
+    func isEnhancedUserInterfaceEnabled() -> Bool {
+        getIndividual(Ax.enhancedUserInterfaceAttr).valueOrNil == true
+    }
+    func setEnhancedUserInterface(_ enabled: Bool) {
+        set(Ax.enhancedUserInterfaceAttr, enabled)
+    }
+}
+
+/// True when the window already sits at the requested frame (within < 1 pt per requested
+/// component), so `setFrame` can return before `disableAnimations` and perform zero AX writes.
+func isFrameSatisfied<W: AxFrameWindowIO>(_ window: W, _ topLeft: Point?, _ size: CGSize?) -> Bool {
+    switch (topLeft, size) {
+        case (nil, nil): return true
+        case (let topLeft?, nil):
+            guard let actual = window.getTopLeftCorner() else { return false }
+            return abs(actual.x - topLeft.x) < 1 && abs(actual.y - topLeft.y) < 1
+        case (nil, let size?):
+            guard let actual = window.getSize() else { return false }
+            return abs(actual.width - size.width) < 1 && abs(actual.height - size.height) < 1
+        case (let topLeft?, let size?):
+            let (pos, sz) = window.getTopLeftAndSize()
+            guard let pos, let sz else { return false }
+            return abs(pos.x - topLeft.x) < 1 && abs(pos.y - topLeft.y) < 1 && abs(sz.width - size.width) < 1 && abs(sz.height - size.height) < 1
+    }
+}
+
+func setFrame<A: AxAppAnimationIO, W: AxFrameWindowIO>(
+    app: A,
+    window: W,
+    _ topLeft: Point?,
+    _ size: CGSize?,
+    _ job: RunLoopJob,
+) throws {
     try job.checkCancellation()
-    if let topLeft { window.set(Ax.topLeftCornerAttr, topLeft) } else { return }
-    try job.checkCancellation()
-    if let size { window.set(Ax.sizeAttr, size) }
+    if isFrameSatisfied(window, topLeft, size) { return }
+    try disableAnimations(app: app, job) {
+        // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
+        //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
+        if let size { window.setSize(size) }
+        try job.checkCancellation()
+        if let topLeft { window.setTopLeftCorner(topLeft) } else { return }
+        try job.checkCancellation()
+        if let size { window.setSize(size) }
+    }
 }
 
 // Some undocumented magic
 // References: https://github.com/koekeishiya/yabai/commit/3fe4c77b001e1a4f613c26f01ea68c0f09327f3a
 //             https://github.com/rxhanson/Rectangle/pull/285
-private func disableAnimations<T>(app: AXUIElement, _ job: RunLoopJob, _ body: () throws -> T) throws -> T {
-    let wasEnabled = app.getIndividual(Ax.enhancedUserInterfaceAttr).valueOrNil == true
+private func disableAnimations<A: AxAppAnimationIO, T>(app: A, _ job: RunLoopJob, _ body: () throws -> T) throws -> T {
+    let wasEnabled = app.isEnhancedUserInterfaceEnabled()
     if wasEnabled {
-        app.set(Ax.enhancedUserInterfaceAttr, false)
+        app.setEnhancedUserInterface(false)
     }
     defer {
         if wasEnabled {
-            app.set(Ax.enhancedUserInterfaceAttr, true)
+            app.setEnhancedUserInterface(true)
         }
     }
     try job.checkCancellation()
