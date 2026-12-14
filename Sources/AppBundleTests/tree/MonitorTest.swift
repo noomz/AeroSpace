@@ -5,6 +5,7 @@ import Testing
 
 private struct StaleMonitorInfo: MonitorInfo {
     let monitorAppKitNsScreenScreensId = 2
+    let displayId: CGDirectDisplayID? = 2
     let name = "Disconnected"
     let rect = Rect(topLeftX: 5000, topLeftY: 0, width: 1920, height: 1080)
     var visibleRect: Rect { rect }

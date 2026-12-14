@@ -148,7 +148,7 @@ struct PrivateSpaceRecovery: Equatable {
     }
 }
 
-private func bootAndLoginSessionId() -> String {
+func bootAndLoginSessionId() -> String {
     var boot = [CChar](repeating: 0, count: 64)
     var size = boot.count
     _ = unsafe sysctlbyname("kern.bootsessionuuid", &boot, &size, nil, 0)
@@ -157,7 +157,7 @@ private func bootAndLoginSessionId() -> String {
 }
 
 /// Not $TMPDIR, which differs between AeroSpace launched from a shell and from Finder
-private func darwinUserTempDir() -> URL {
+func darwinUserTempDir() -> URL {
     var dir = [CChar](repeating: 0, count: Int(PATH_MAX))
     _ = unsafe confstr(_CS_DARWIN_USER_TEMP_DIR, &dir, dir.count)
     return URL(fileURLWithPath: string(dir))

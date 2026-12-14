@@ -3,6 +3,7 @@ import Common
 
 private struct MonitorInfoImpl {
     let monitorAppKitNsScreenScreensId: Int
+    let displayId: CGDirectDisplayID?
     let name: String
     let rect: Rect
     let visibleRect: Rect
@@ -19,6 +20,7 @@ extension MonitorInfoImpl: MonitorInfo {
 protocol MonitorInfo: AeroAny {
     /// The index in NSScreen.screens array. 1-based index
     var monitorAppKitNsScreenScreensId: Int { get }
+    var displayId: CGDirectDisplayID? { get }
     var name: String { get }
     var rect: Rect { get }
     var visibleRect: Rect { get }
@@ -56,6 +58,7 @@ final class LazyMonitorInfo: MonitorInfo {
         _visibleRect ?? screen.visibleRect.also { _visibleRect = $0 }
     }
 
+    var displayId: CGDirectDisplayID? { screen.displayId }
     var isBuiltIn: Bool { screen.isBuiltInDisplay }
 }
 
@@ -67,6 +70,7 @@ extension NSScreen {
     fileprivate func toMonitorInfo(monitorAppKitNsScreenScreensId: Int) -> MonitorInfo {
         MonitorInfoImpl(
             monitorAppKitNsScreenScreensId: monitorAppKitNsScreenScreensId,
+            displayId: displayId,
             name: localizedName,
             rect: rect,
             visibleRect: visibleRect,
@@ -79,9 +83,12 @@ extension NSScreen {
         frame.minX == 0 && frame.minY == 0
     }
 
+    fileprivate var displayId: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
     fileprivate var isBuiltInDisplay: Bool {
-        guard let id = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
-        return CGDisplayIsBuiltin(id.uint32Value) != 0
+        displayId.map { CGDisplayIsBuiltin($0) != 0 } ?? false
     }
 
     /// The property is a replacement for Apple's crazy ``frame``
@@ -99,6 +106,7 @@ extension NSScreen {
 private let testMonitorInfoRect = Rect(topLeftX: 0, topLeftY: 0, width: 1920, height: 1080)
 private let testMonitorInfo = MonitorInfoImpl(
     monitorAppKitNsScreenScreensId: 1,
+    displayId: 1,
     name: "Test Monitor",
     rect: testMonitorInfoRect,
     visibleRect: testMonitorInfoRect,
