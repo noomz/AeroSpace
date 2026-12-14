@@ -124,7 +124,7 @@ struct FocusFollowsMouseTest {
         )
     }
 
-    @Test func testSmallFloatingProtrudingByOnePointAllowsFocus() async throws {
+    @Test func testSmallFloatingProtrudingWithinToleranceIsIgnored() async throws {
         let workspace = Workspace.get(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
@@ -134,7 +134,31 @@ struct FocusFollowsMouseTest {
         let protrudingFloating = TestWindow.new(
             id: 2,
             parent: workspace.floatingWindowsContainer,
-            rect: Rect(topLeftX: 99, topLeftY: 200, width: 300, height: 200),
+            rect: Rect(topLeftX: 96, topLeftY: 200, width: 300, height: 501),
+        )
+
+        assertEquals(
+            try await shouldFocusOnHover(
+                target: bigTiled,
+                focused: protrudingFloating,
+                at: Point(x: 700, y: 150),
+                settings: FocusFollowsMouse(),
+            ),
+            false,
+        )
+    }
+
+    @Test func testSmallFloatingProtrudingPastToleranceAllowsFocus() async throws {
+        let workspace = Workspace.get(byName: "a")
+        let bigTiled = TestWindow.new(
+            id: 1,
+            parent: workspace.rootTilingContainer,
+            rect: Rect(topLeftX: 100, topLeftY: 100, width: 800, height: 600),
+        )
+        let protrudingFloating = TestWindow.new(
+            id: 2,
+            parent: workspace.floatingWindowsContainer,
+            rect: Rect(topLeftX: 95, topLeftY: 200, width: 300, height: 200),
         )
 
         assertEquals(
@@ -142,6 +166,42 @@ struct FocusFollowsMouseTest {
                 target: bigTiled,
                 focused: protrudingFloating,
                 at: Point(x: 700, y: 500),
+                settings: FocusFollowsMouse(),
+            ),
+            true,
+        )
+    }
+
+    @Test func testPartOutsideSafeAreaDoesNotCount() async throws {
+        let workspace = Workspace.get(byName: "a")
+        let safeArea = workspace.workspaceMonitorInfo.safeAreaRect
+        let bigTiled = TestWindow.new(id: 1, parent: workspace.rootTilingContainer, rect: safeArea)
+        let hangingOffBottomRight = TestWindow.new(
+            id: 2,
+            parent: workspace.floatingWindowsContainer,
+            rect: Rect(topLeftX: safeArea.maxX - 300, topLeftY: safeArea.maxY - 200, width: 500, height: 400),
+        )
+        let smallerTiled = TestWindow.new(
+            id: 4,
+            parent: workspace.rootTilingContainer,
+            rect: Rect(topLeftX: safeArea.minX, topLeftY: safeArea.minY, width: safeArea.width - 100, height: safeArea.height),
+        )
+
+        assertEquals(
+            try await shouldFocusOnHover(
+                target: bigTiled,
+                focused: hangingOffBottomRight,
+                at: Point(x: safeArea.minX + 50, y: safeArea.minY + 50),
+                settings: FocusFollowsMouse(),
+            ),
+            false,
+        )
+        // Inside the safe area it still sticks out 100 points past the smaller target's right edge
+        assertEquals(
+            try await shouldFocusOnHover(
+                target: smallerTiled,
+                focused: hangingOffBottomRight,
+                at: Point(x: safeArea.minX + 50, y: safeArea.minY + 50),
                 settings: FocusFollowsMouse(),
             ),
             true,

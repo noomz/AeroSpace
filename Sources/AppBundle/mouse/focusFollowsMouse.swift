@@ -174,7 +174,7 @@ func shouldFocusOnHover(
                 }
                 if checkEnclosing,
                    let rect = try await targetRect(),
-                   rect.contains(focusedRect)
+                   encloses(rect, focusedRect, safeArea: workspace.workspaceMonitorInfo.safeAreaRect)
                 {
                     return false
                 }
@@ -190,6 +190,18 @@ func shouldFocusOnHover(
     }
 
     return true
+}
+
+/// Windows that size in whole text cells (kitty) can end a point past the window they sit in
+private let enclosingTolerance: CGFloat = 4
+
+/// Only the part of `inner` inside the safe area counts: the rest is off screen or under the bar,
+/// so raising `outer` would leave nothing of `inner` to see or to point at
+private func encloses(_ outer: Rect, _ inner: Rect, safeArea: Rect) -> Bool {
+    let visible = inner.intersection(safeArea)
+    let t = enclosingTolerance
+    return Rect(topLeftX: outer.minX - t, topLeftY: outer.minY - t, width: outer.width + 2 * t, height: outer.height + 2 * t)
+        .contains(visible)
 }
 
 private func isPastEdgeInset(_ rect: Rect, _ point: Point, inset: Int) -> Bool {
