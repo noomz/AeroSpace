@@ -3,7 +3,10 @@ import Common
 
 final class MacWindow: Window {
     let macApp: MacApp
-    private var prevUnhiddenProportionalPositionInsideWorkspaceRect: Point?
+    private(set) var prevUnhiddenProportionalPositionInsideWorkspaceRect: Point?
+    /// Explicit corner-parking state, separate from `prevUnhiddenProportionalPositionInsideWorkspaceRect`
+    /// (which is also saved when entering macOS native fullscreen/minimize/hide without parking in a corner).
+    private(set) var isParkedInCorner: Bool = false
     /// The monitor the window was on when it moved into the private Space; nil while it isn't there
     private var privateSpaceMonitorRect: Rect?
 
@@ -152,7 +155,7 @@ final class MacWindow: Window {
     @discardableResult
     func saveFloatingPositionIfNeeded() async throws -> Bool {
         guard !screenSleepWakeInProgress else { return false }
-        guard !isHiddenInCorner else { return true }
+        guard prevUnhiddenProportionalPositionInsideWorkspaceRect == nil else { return true }
         guard let workspace = nodeWorkspace else { return false }
         let workspaceRect = workspace.workspaceMonitorInfo.rect
         let visibleRect = workspace.workspaceMonitorInfo.visibleRect
@@ -160,7 +163,7 @@ final class MacWindow: Window {
         // Check again after the suspension point above. Another hideInCorner/unhideFromCorner
         // cycle may have already saved the correct position while this AX read was awaiting.
         guard !screenSleepWakeInProgress else { return false }
-        guard !isHiddenInCorner else { return true }
+        guard prevUnhiddenProportionalPositionInsideWorkspaceRect == nil else { return true }
         guard let snapshot = floatingPositionSnapshot(
             windowRect: windowRect,
             workspaceRect: workspaceRect,
@@ -211,10 +214,12 @@ final class MacWindow: Window {
                 p = nodeMonitorInfo.visibleRect.bottomRightCorner - onePixelOffset
         }
         setAxFrame(p, nil)
+        isParkedInCorner = true
     }
 
     @MainActor
     func unhideFromCorner() {
+        isParkedInCorner = false
         guard let prevUnhiddenProportionalPositionInsideWorkspaceRect else { return }
         guard let nodeWorkspace else { return } // hiding only makes sense for workspace windows
         guard let parent else { return }
@@ -249,6 +254,7 @@ final class MacWindow: Window {
 
     @MainActor
     func markHiddenInPrivateSpace(monitorRect: Rect) {
+        isParkedInCorner = false
         privateSpaceMonitorRect = monitorRect
     }
 
@@ -292,7 +298,7 @@ final class MacWindow: Window {
         unhideFromCorner()
     }
 
-    var isHiddenInCorner: Bool { prevUnhiddenProportionalPositionInsideWorkspaceRect != nil }
+    var isHiddenInCorner: Bool { isParkedInCorner }
 
     override var isHidden: Bool { isHiddenInCorner || isHiddenInPrivateSpace }
 

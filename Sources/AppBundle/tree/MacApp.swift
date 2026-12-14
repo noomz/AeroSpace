@@ -176,16 +176,21 @@ final class MacApp: AbstractApp {
         }
     }
 
-    func setAxFrameForTermination(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {
+    @discardableResult
+    func setAxFrameForTermination(
+        _ windowId: OpaqueWindowId,
+        _ topLeft: Point?,
+        _ size: CGSize?,
+        timeout: DispatchTime = .now() + TerminationCoordinator.defaultShutdownBudget,
+    ) -> Bool {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
-        let semaphore = DispatchSemaphore(value: 0)
-        let job = withWindowAsync(windowId, .nonCancellable) { [axApp] window, job in
-            try? setFrame(app: axApp.threadGuarded, window: window, topLeft, size, job)
-            semaphore.signal()
-        }
-        switch job.isCancelled {
-            case true: return
-            case false: semaphore.wait()
+        guard let nativeWindowId = nativeWindowId(of: windowId) else { return true }
+        return TerminationAxDispatch.wait(on: thread, timeout: timeout) { [windows, axApp] job in
+            guard let windows = windows.threadGuardedIfAlive,
+                  let axApp = axApp.threadGuardedIfAlive,
+                  let window = windows[nativeWindowId]
+            else { return }
+            try? setFrame(app: axApp, window: window.ax, topLeft, size, job)
         }
     }
 
@@ -201,14 +206,16 @@ final class MacApp: AbstractApp {
         }
     }
 
-    func getAxRectForTermination(_ windowId: OpaqueWindowId) -> Rect? {
-        let future = CompletableFuture<Rect?>()
-        let job = withWindowAsync(windowId, .nonCancellable) { window, _ in
-            future.complete(AppBundle::getAxRect(window: window))
-        }
-        return switch job.isCancelled {
-            case true: nil
-            case false: future.blockingGet()
+    func getAxRectForTermination(
+        _ windowId: OpaqueWindowId,
+        timeout: DispatchTime = .now() + TerminationCoordinator.defaultShutdownBudget,
+    ) -> Rect? {
+        guard let nativeWindowId = nativeWindowId(of: windowId) else { return nil }
+        return TerminationAxDispatch.get(on: thread, timeout: timeout) { [windows] _ in
+            guard let windows = windows.threadGuardedIfAlive,
+                  let window = windows[nativeWindowId]
+            else { return nil }
+            return AppBundle::getAxRect(window: window.ax)
         }
     }
 

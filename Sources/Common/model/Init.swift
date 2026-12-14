@@ -11,7 +11,14 @@ public var terminationHandler: TerminationHandler? { unsafe _terminationHandler 
 nonisolated(unsafe) public var _experimentalNativeTabs: Bool? = nil
 public var experimentalNativeTabs: Bool { unsafe _experimentalNativeTabs == true }
 
+public enum TerminationReason: Equatable, Sendable {
+    case cleanMenuQuit
+    case willTerminate
+    case signal
+    case crash
+}
+
 public protocol TerminationHandler: Sendable {
     @MainActor
-    func beforeTermination()
+    func beforeTermination(_ reason: TerminationReason)
 }
