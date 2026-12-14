@@ -3,6 +3,7 @@ private let focusFollowsMouseParserTable: [String: any ParserProtocol<FocusFollo
     "delay-ms": Parser(\.delayMs, parseNonNegativeInt),
     "edge-inset": Parser(\.edgeInset, parseNonNegativeInt),
     "floating-cover-percent": Parser(\.floatingCoverPercent, parsePercent),
+    "ignore-enclosing-window": Parser(\.ignoreEnclosingWindow, parseBool),
     "pinned-apps": Parser(\.pinnedApps, parseSetOfStrings),
 ]
 

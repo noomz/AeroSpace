@@ -59,12 +59,12 @@ import Common
                 if latched == window { return }
                 if focusLatchPoint == latch { focusLatchPoint = nil }
             }
-            if let focused = globalFocus.windowOrNil, focused != window, focused.nodeWorkspace == window.nodeWorkspace,
-               try await isCoveringFloatingWindow(focused, location, percent: config.focusFollowsMouse.floatingCoverPercent)
-            {
-                return
-            }
-            if try await !isPastEdgeInset(window, location, inset: config.focusFollowsMouse.edgeInset) { return }
+            if try await !shouldFocusOnHover(
+                target: window,
+                focused: globalFocus.windowOrNil,
+                at: location,
+                settings: config.focusFollowsMouse,
+            ) { return }
             try checkCancellation(.cancellable)
             // Hidden workspaces park their windows in a monitor corner, so they can still be hit-tested.
             // Checked after the awaits above, because a workspace switch may have happened meanwhile
@@ -142,25 +142,65 @@ private func cgWindowUnderMouse(_ location: Point) -> NativeWindowHit? {
 }
 
 @MainActor
-private func isPastEdgeInset(_ window: Window, _ point: Point, inset: Int) async throws -> Bool {
-    // An unknown frame can't prove the mouse is near the edge, so it doesn't block focus
-    guard inset > 0, let rect = try await window.getAxRect(.cancellable) else { return true }
-    // Cap the inset, so the middle half of a small window still takes focus
+func shouldFocusOnHover(
+    target: Window,
+    focused: Window?,
+    at point: Point,
+    settings: FocusFollowsMouse,
+) async throws -> Bool {
+    var cachedTargetRect: Rect? = nil
+    var fetchedTargetRect = false
+    @MainActor func targetRect() async throws -> Rect? {
+        if !fetchedTargetRect {
+            cachedTargetRect = try await target.getAxRect(.cancellable)
+            fetchedTargetRect = true
+        }
+        return cachedTargetRect
+    }
+
+    if let focused, focused != target, let workspace = focused.nodeWorkspace, workspace == target.nodeWorkspace {
+        let checkFloatingCover = settings.floatingCoverPercent > 0 && focused.isFloating
+        let checkEnclosing = settings.ignoreEnclosingWindow && (focused.isFloating || target.isFloating)
+        if checkFloatingCover || checkEnclosing,
+           let focusedRect = try await focused.getAxRect(.cancellable)
+        {
+            let targetIsDrawnOnTopOfFocused = focusedRect.contains(point)
+            if !targetIsDrawnOnTopOfFocused {
+                if checkFloatingCover,
+                   let monitor = focused.nodeMonitorInfo,
+                   coversMonitor(focusedRect, visible: monitor.visibleRect, percent: settings.floatingCoverPercent)
+                {
+                    return false
+                }
+                if checkEnclosing,
+                   let rect = try await targetRect(),
+                   rect.contains(focusedRect)
+                {
+                    return false
+                }
+            }
+        }
+    }
+
+    if settings.edgeInset > 0,
+       let rect = try await targetRect(),
+       !isPastEdgeInset(rect, point, inset: settings.edgeInset)
+    {
+        return false
+    }
+
+    return true
+}
+
+private func isPastEdgeInset(_ rect: Rect, _ point: Point, inset: Int) -> Bool {
     let dx = min(CGFloat(inset), rect.width / 4)
     let dy = min(CGFloat(inset), rect.height / 4)
     return Rect(topLeftX: rect.minX + dx, topLeftY: rect.minY + dy, width: rect.width - 2 * dx, height: rect.height - 2 * dy)
         .contains(point)
 }
 
-@MainActor
-private func isCoveringFloatingWindow(_ window: Window, _ point: Point, percent: Int) async throws -> Bool {
-    guard percent > 0, window.isFloating, let monitor = window.nodeMonitorInfo else { return false }
-    // Inside its frame, the mouse is over a window drawn on top of it (a dialog, a palette), which may take focus
-    guard let rect = try await window.getAxRect(.cancellable), !rect.contains(point) else { return false }
-    // Only the part of the window that lies on its monitor counts
-    let visible = monitor.visibleRect
-    let coveredWidth = min(rect.maxX, visible.maxX) - max(rect.minX, visible.minX)
-    let coveredHeight = min(rect.maxY, visible.maxY) - max(rect.minY, visible.minY)
+private func coversMonitor(_ rect: Rect, visible: Rect, percent: Int) -> Bool {
+    let covered = rect.intersection(visible)
     let ratio = CGFloat(percent) / 100
-    return coveredWidth >= visible.width * ratio && coveredHeight >= visible.height * ratio
+    return covered.width >= visible.width * ratio && covered.height >= visible.height * ratio
 }
