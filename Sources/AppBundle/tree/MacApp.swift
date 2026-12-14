@@ -42,9 +42,9 @@ final class MacApp: AbstractApp {
     /// used to cost a fresh Thread + AXObserverCreate on every refresh, forever. Backoff:
     /// 1s, doubling to a 30s ceiling (~1 probe/30s instead of ~20/s). Keyed with launchDate
     /// so pid reuse cannot hide a brand-new process behind a stale backoff.
-    @MainActor private static var failedPids: [pid_t: (nextAttempt: Date, backoff: TimeInterval, launchDate: Date?)] = [:]
-    private static let registrationRetryMinDelay: TimeInterval = 1
-    private static let registrationRetryMaxDelay: TimeInterval = 30
+    @MainActor private static var failedPids: [pid_t: (nextAttempt: ContinuousClock.Instant, backoff: Duration, launchDate: Date?)] = [:]
+    private static let registrationRetryMinDelay: Duration = .seconds(1)
+    private static let registrationRetryMaxDelay: Duration = .seconds(30)
 
     private init(
         _ nsApp: NSRunningApplication,
@@ -79,7 +79,7 @@ final class MacApp: AbstractApp {
         if let failure = failedPids[pid] {
             if failure.launchDate != nsApp.launchDate {
                 failedPids.removeValue(forKey: pid) // pid reuse: discard the dead process's backoff
-            } else if Date.now < failure.nextAttempt {
+            } else if ContinuousClock.now < failure.nextAttempt {
                 return nil
             }
         }
@@ -109,7 +109,7 @@ final class MacApp: AbstractApp {
                         failedPids.removeValue(forKey: pid)
                     } else {
                         let backoff = failedPids[pid].map { min($0.backoff * 2, registrationRetryMaxDelay) } ?? registrationRetryMinDelay
-                        failedPids[pid] = (nextAttempt: .now + backoff, backoff: backoff, launchDate: launchDate)
+                        failedPids[pid] = (nextAttempt: ContinuousClock.now + backoff, backoff: backoff, launchDate: launchDate)
                     }
                     wipPids[pid] = nil
                     await wip.signalToAll()
