@@ -236,6 +236,22 @@ struct ConfigTest {
         )
     }
 
+    @Test func testFocusFollowsMouseIgnoreEnclosingWindow() {
+        let omitted = parseConfig("config-version = 2")
+        assertEquals(omitted.errors, [])
+        assertEquals(omitted.config.focusFollowsMouse.ignoreEnclosingWindow, true)
+
+        let disabled = parseConfig("focus-follows-mouse.ignore-enclosing-window = false")
+        assertEquals(disabled.errors, [])
+        assertEquals(disabled.config.focusFollowsMouse.ignoreEnclosingWindow, false)
+
+        let enabled = parseConfig("focus-follows-mouse.ignore-enclosing-window = true")
+        assertEquals(enabled.errors, [])
+        assertEquals(enabled.config.focusFollowsMouse.ignoreEnclosingWindow, true)
+
+        #expect(!parseConfig("focus-follows-mouse.ignore-enclosing-window = 'false'").errors.isEmpty)
+    }
+
     @Test func testFocusFollowsMouseDelay() {
         let result = parseConfig(
             """

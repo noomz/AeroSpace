@@ -89,6 +89,7 @@ struct FocusFollowsMouse: Withable {
     /// While the focused floating window covers at least this percent of its monitor's visible width and height,
     /// windows around it on that monitor don't take focus from it. 0 disables the check
     var floatingCoverPercent: Int = 0
+    var ignoreEnclosingWindow: Bool = true
     /// While one of these apps is frontmost, hover does not move focus. Setting the config key replaces this set
     var pinnedApps: Set<String> = FocusFollowsMouse.defaultPinnedApps
 }

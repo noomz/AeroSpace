@@ -36,6 +36,12 @@ extension Rect {
         minX.until(excl: maxX)?.contains(point.x) == true && minY.until(excl: maxY)?.contains(point.y) == true
     }
 
+    func contains(_ other: Rect) -> Bool {
+        other.width > 0 && other.height > 0 &&
+            minX <= other.minX && other.maxX <= maxX &&
+            minY <= other.minY && other.maxY <= maxY
+    }
+
     var center: Point {
         Point(x: topLeftX + width / 2, y: topLeftY + height / 2)
     }
