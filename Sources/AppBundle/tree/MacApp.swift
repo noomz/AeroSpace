@@ -1,6 +1,14 @@
 import AppKit
 import Common
 
+/// Per-element AX message timeout, in seconds (adapted from AeroSpork `axMessagingTimeout`).
+/// The AX default is 6s; upstream already sets 1s on the system-wide element
+/// (`initAppBundle.swift`), which is only a process-wide default, so apply it to each
+/// app element and each window element we hold. 1s is ~100x a healthy AX round trip
+/// (single-digit ms even for slow Electron apps), so it cannot fail a responsive app,
+/// while bounding a wedged one to 1s instead of 6s.
+private let axMessagingTimeout: Float = 1.0
+
 // Potential alternative implementation
 // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0392-custom-actor-executors.md
 // (only available since #macos14)
@@ -27,6 +35,16 @@ final class MacApp: AbstractApp {
     //      and make deinitialization automatic in deinit
     @MainActor static var allAppsMap: [pid_t: MacApp] = [:]
     @MainActor private static var wipPids: [pid_t: AwaitableOneTimeBroadcastLatch] = [:]
+
+    /// Negative cache for pids whose subscribe came back empty (adapted from AeroSpork).
+    /// `refreshAllAndGetAliveWindowIds` calls `getOrRegister` for every app on every refresh,
+    /// and a failed registration leaves nothing in `allAppsMap` -- so an unsubscribable app
+    /// used to cost a fresh Thread + AXObserverCreate on every refresh, forever. Backoff:
+    /// 1s, doubling to a 30s ceiling (~1 probe/30s instead of ~20/s). Keyed with launchDate
+    /// so pid reuse cannot hide a brand-new process behind a stale backoff.
+    @MainActor private static var failedPids: [pid_t: (nextAttempt: Date, backoff: TimeInterval, launchDate: Date?)] = [:]
+    private static let registrationRetryMinDelay: TimeInterval = 1
+    private static let registrationRetryMaxDelay: TimeInterval = 30
 
     private init(
         _ nsApp: NSRunningApplication,
@@ -58,12 +76,21 @@ final class MacApp: AbstractApp {
             try await wip.await(.cancellable)
             return allAppsMap[pid]
         }
+        if let failure = failedPids[pid] {
+            if failure.launchDate != nsApp.launchDate {
+                failedPids.removeValue(forKey: pid) // pid reuse: discard the dead process's backoff
+            } else if Date.now < failure.nextAttempt {
+                return nil
+            }
+        }
+        let launchDate = nsApp.launchDate
         let wip = AwaitableOneTimeBroadcastLatch()
         wipPids[pid] = wip
 
         let thread = Thread {
             $axTaskLocalAppThreadToken.withValue(AxAppThreadToken(pid: pid, idForDebug: nsApp.idForDebug)) {
                 let axApp = AXUIElementCreateApplication(nsApp.processIdentifier)
+                _ = AXUIElementSetMessagingTimeout(axApp, axMessagingTimeout)
                 let handlers: HandlerToNotifKeyMapping = unsafe [
                     (refreshObs, [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification] + (experimentalNativeTabs ? [kAXMainWindowChangedNotification] : [])),
                 ]
@@ -78,6 +105,12 @@ final class MacApp: AbstractApp {
 
                 Task.startUnstructured { @MainActor in
                     allAppsMap[pid] = app
+                    if app != nil {
+                        failedPids.removeValue(forKey: pid)
+                    } else {
+                        let backoff = failedPids[pid].map { min($0.backoff * 2, registrationRetryMaxDelay) } ?? registrationRetryMinDelay
+                        failedPids[pid] = (nextAttempt: .now + backoff, backoff: backoff, launchDate: launchDate)
+                    }
                     wipPids[pid] = nil
                     await wip.signalToAll()
                 }
@@ -494,6 +527,7 @@ private final class AxWindow {
     }
 
     static func new(windowId: UInt32, _ ax: AXUIElement, _ nsApp: NSRunningApplication, _ job: RunLoopJob) throws -> AxWindow? {
+        _ = AXUIElementSetMessagingTimeout(ax, axMessagingTimeout)
         let (subrole, closeButton, fullscreenButton, minimizeButton) = ax.getMultiple(
             Ax.subroleAttr,
             Ax.closeButtonAttr,
@@ -550,7 +584,30 @@ private func getAxRect(window: AXUIElement) -> Rect? {
     return Rect(topLeftX: topLeftCorner.x, topLeftY: topLeftCorner.y, width: size.width, height: size.height)
 }
 
+/// True when the window already sits at the requested frame, so `setFrame` can skip its writes
+/// (adapted from AeroSpork performance item 6). Each read is a cross-thread AX round trip, so a
+/// two-sided guard uses one batched `getMultiple` read. Unreadable is never satisfied: "unknown"
+/// means "write it". Within a point counts as at the target, since AXY/settle clamping (e.g. a
+/// title bar kept on screen) can leave a parked window a point or two off forever.
+private func isFrameSatisfied(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?) -> Bool {
+    func isAt(_ p: Point) -> Bool { abs(p.x - (topLeft?.x ?? p.x)) < 1 && abs(p.y - (topLeft?.y ?? p.y)) < 1 }
+    switch (topLeft, size) {
+        case (nil, nil): return true
+        case (let topLeft?, nil):
+            guard let actual = window.getIndividual(Ax.topLeftCornerAttr).valueOrNil else { return false }
+            return abs(actual.x - topLeft.x) < 1 && abs(actual.y - topLeft.y) < 1
+        case (nil, let size?):
+            guard let actual = window.getIndividual(Ax.sizeAttr).valueOrNil else { return false }
+            return abs(actual.width - size.width) < 1 && abs(actual.height - size.height) < 1
+        case (let topLeft?, let size?):
+            let (pos, sz) = window.getMultiple(Ax.topLeftCornerAttr, Ax.sizeAttr)
+            guard let pos = pos.valueOrNil, let sz = sz.valueOrNil else { return false }
+            return abs(pos.x - topLeft.x) < 1 && abs(pos.y - topLeft.y) < 1 && abs(sz.width - size.width) < 1 && abs(sz.height - size.height) < 1
+    }
+}
+
 private func setFrame(_ window: AXUIElement, _ topLeft: Point?, _ size: CGSize?, _ job: RunLoopJob) throws {
+    if isFrameSatisfied(window, topLeft, size) { return }
     // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
     //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
     if let size { window.set(Ax.sizeAttr, size) }

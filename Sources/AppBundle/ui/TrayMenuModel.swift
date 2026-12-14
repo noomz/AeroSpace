@@ -26,7 +26,7 @@ enum AxPermissionStatus: Equatable {
 @MainActor func updateTrayText() {
     let sortedMonitors = globalSortedMonitorInfos
     let focus = globalFocus
-    TrayMenuModel.shared.trayText = (activeMode?.takeIf { $0 != mainModeId }?.first.map { "(\($0.uppercased())) " } ?? "") +
+    let trayText = (activeMode?.takeIf { $0 != mainModeId }?.first.map { "(\($0.uppercased())) " } ?? "") +
         sortedMonitors
         .lazy
         .map {
@@ -35,7 +35,12 @@ enum AxPermissionStatus: Equatable {
             return ($0.visibleWorkspace == focus.workspace && sortedMonitors.count > 1 ? "*" : "") + visibleWorkspaceName
         }
         .joined(separator: " │ ")
-    TrayMenuModel.shared.workspaces = Workspace.all.map {
+    // Assign only on change (adapted from AeroSpork performance item 3): each @Published write
+    // invalidates MenuBarExtra, and MenuBarLabel then runs a full SwiftUI -> CGImage rasterization
+    // on the main thread. updateTrayText runs every refresh, so unconditional writes rasterized
+    // at up to ~20 Hz producing a byte-identical image nearly every time.
+    TrayMenuModel.shared.setIfChanged(\.trayText, trayText)
+    let workspaces = Workspace.all.map {
         let apps = $0.allLeafWindowsRecursive.map { $0.app.name?.takeIf { !$0.isEmpty } }.filterNotNil().toSet()
         let dash = " - "
         let suffix = switch true {
@@ -53,6 +58,7 @@ enum AxPermissionStatus: Equatable {
             hasFullscreenWindows: hasFullscreenWindows,
         )
     }
+    TrayMenuModel.shared.setIfChanged(\.workspaces, workspaces)
     var items = sortedMonitors.map {
         let hasFullscreenWindows = $0.visibleWorkspace.allLeafWindowsRecursive.contains { $0.isFullscreen }
         return TrayItem(
@@ -68,7 +74,15 @@ enum AxPermissionStatus: Equatable {
     if let mode {
         items.insert(mode, at: 0)
     }
-    TrayMenuModel.shared.trayItems = items
+    TrayMenuModel.shared.setIfChanged(\.trayItems, items)
+}
+
+extension TrayMenuModel {
+    /// Writes only when the value actually changed, so `@Published` does not invalidate
+    /// MenuBarExtra (and re-rasterize its label) for a byte-identical value.
+    fileprivate func setIfChanged<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<TrayMenuModel, Value>, _ newValue: Value) {
+        if self[keyPath: keyPath] != newValue { self[keyPath: keyPath] = newValue }
+    }
 }
 
 struct WorkspaceViewModel: Hashable {

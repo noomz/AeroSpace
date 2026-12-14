@@ -27,30 +27,49 @@ import Common
     let cm = CancellationMode.cancellable
     let states = try await windows.mapConcurrentlyOnMain(cm) { try await $0.getMacosWindowNativeState(cm) }
     for (window, state) in zip(windows, states) {
+        // Adapted from AeroSpork: the `.standard` branch below is synchronous, so without this a
+        // cancelled refresh rebinds the whole tree instead of stopping. Also skip windows a
+        // concurrent session collected while the prefetch above was awaiting.
+        try checkCancellation(cm)
+        guard window.parent != nil else { continue }
         let isMacosFullscreen = state == .nativeFullscreen
         let isMacosMinimized = state == .nativeMinimized
         let isMacosWindowOfHiddenApp = !isMacosFullscreen && !isMacosMinimized &&
+            !config.automaticallyUnhideMacosHiddenApps && window.macAppUnsafe.nsApp.isHidden
+        // Adapted from AeroSpork's `willMutate` re-read: the snapshot predates this loop, and the
+        // `.macos` exit path awaits (relayout), so a window can be un-minimized/un-fullscreened
+        // underneath us. In steady state nothing mutates, so the re-read below stays off the hot
+        // path; only windows about to move pay for it.
+        let willMutate = switch window.layoutReason {
+            case .standard: isMacosFullscreen || isMacosMinimized || isMacosWindowOfHiddenApp
+            case .macos: !isMacosFullscreen && !isMacosMinimized && !isMacosWindowOfHiddenApp
+        }
+        if !willMutate { continue }
+        let fresh = try await window.getMacosWindowNativeState(cm)
+        let freshIsMacosFullscreen = fresh == .nativeFullscreen
+        let freshIsMacosMinimized = fresh == .nativeMinimized
+        let freshIsMacosWindowOfHiddenApp = !freshIsMacosFullscreen && !freshIsMacosMinimized &&
             !config.automaticallyUnhideMacosHiddenApps && window.macAppUnsafe.nsApp.isHidden
         switch window.layoutReason {
             case .standard:
                 guard let parent = window.windowParentCases else { continue }
                 switch true {
-                    case isMacosFullscreen:
+                    case freshIsMacosFullscreen:
                         if window.isFloating { try await window.asMacWindow().saveFloatingPositionIfNeeded() }
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeFullscreenWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
-                    case isMacosMinimized:
+                    case freshIsMacosMinimized:
                         if window.isFloating { try await window.asMacWindow().saveFloatingPositionIfNeeded() }
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: macosMinimizedWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
-                    case isMacosWindowOfHiddenApp:
+                    case freshIsMacosWindowOfHiddenApp:
                         if window.isFloating { try await window.asMacWindow().saveFloatingPositionIfNeeded() }
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: workspace.macOsNativeHiddenAppsWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
                     default: break
                 }
             case .macos(let prevParentKind):
-                if !isMacosFullscreen && !isMacosMinimized && !isMacosWindowOfHiddenApp {
+                if !freshIsMacosFullscreen && !freshIsMacosMinimized && !freshIsMacosWindowOfHiddenApp {
                     try await exitMacOsNativeUnconventionalState(window: window, prevParentKind: prevParentKind, workspace: workspace, .cancellable)
                 }
         }

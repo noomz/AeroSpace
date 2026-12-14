@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import os
 
 public let socketPath = "/tmp/\(aeroSpaceAppId)-\(unixUserName).sock"
 public let unixUserName = NSUserName()
@@ -167,6 +168,28 @@ extension URL {
 
 public func eprint(_ msg: String) {
     unsafe fputs(msg + "\n", stderr)
+}
+
+public func printStderr(_ msg: String) {
+    eprint(msg)
+}
+
+// Debug logging infrastructure (adapted from AeroSpork dev-docs/performance.md items 2).
+// Opt-in at runtime, not compile time: a build that ships to users can still be compiled with DEBUG,
+// so an `#if DEBUG` gate would leave this on for everyone. Starts on when AEROSPACE_DEBUG_LOG is set.
+// A plain Bool, read from every thread with no lock: a Bool cannot tear, and the worst a read racing
+// a switch does is write or skip one trace line.
+private let debugLogger = OSLog(subsystem: aeroSpaceAppId, category: "Debug")
+public nonisolated(unsafe) var isDebugLoggingEnabled = ProcessInfo.processInfo.environment["AEROSPACE_DEBUG_LOG"] != nil
+
+/// `message` is an @autoclosure so interpolation is never built when logging is off.
+/// `#fileID` is already "Module/File.swift", so no URL parsing is needed, and os_log
+/// timestamps its own records, so no DateFormatter is needed either.
+public func debugLog(_ message: @autoclosure () -> String, file: String = #fileID, function: String = #function, line: Int = #line) {
+    guard isDebugLoggingEnabled else { return }
+    let logMessage = "\(file):\(line) \(function) - \(message())"
+    os_log(.debug, log: debugLogger, "%{public}s", logMessage)
+    printStderr("[DEBUG] \(logMessage)")
 }
 
 public func exit(_ exitCode: Int32, out: String? = nil, err: String? = nil) -> Never {
