@@ -4,6 +4,9 @@ import Common
 @MainActor
 private var activeRefreshTask: Task<(), any Error>? = nil
 
+/// True when the latest `refresh()` observed one or more timed-out apps (C37).
+@MainActor var lastRefreshHadTimedOutApps: Bool = false
+
 @MainActor
 func scheduleCancellableCompleteRefreshSession(
     _ event: RefreshSessionEvent,
@@ -63,6 +66,7 @@ func runHeavyCompleteRefreshSession(
             try await normalizeLayoutReason()
             checkWindowEvents(endOfHeavySession: true)
             if shouldLayoutWorkspaces { try await layoutWorkspaces() } else { broadcastPendingWindowMoves() }
+            SnapshotCheckpointer.shared.noteCommittedSessionBoundary()
         }
     }
     switch res {
@@ -106,6 +110,7 @@ func runLightSession<T>(
             focusAfter?.nativeFocus() // syncFocusToMacOs
         }
         if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event) }
+        SnapshotCheckpointer.shared.noteCommittedSessionBoundary()
         return result
     }
 }
@@ -146,6 +151,7 @@ private func refresh() async throws {
         .refreshAllAndGetAliveWindowIds(frontmostAppBundleId: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     let aliveWindowIds = mapping.values.compactMap(\.valueOrNilIfTimeout).flatMap(\.keys).toSet()
     let timedOutApps = mapping.filter { $0.value == .timeout }.keys.toSet()
+    lastRefreshHadTimedOutApps = !timedOutApps.isEmpty
 
     for window in MacWindow.allWindows {
         if !aliveWindowIds.contains(window.windowId) && !timedOutApps.contains(window.macApp) {

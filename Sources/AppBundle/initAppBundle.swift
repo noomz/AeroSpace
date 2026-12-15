@@ -97,6 +97,7 @@ import Foundation
     startSocketServer()
     // (10) Run after-startup-command
     try await runAfterStartupCommand()
+    SnapshotCheckpointer.shared.noteCommittedSessionBoundary()
 }
 
 @MainActor private func bootstrapConfig_nonCancellable() async {

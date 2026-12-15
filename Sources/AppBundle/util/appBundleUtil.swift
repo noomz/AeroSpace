@@ -10,6 +10,9 @@ let lockScreenAppBundleId = "com.apple.loginwindow"
 
 @MainActor
 func initTerminationHandler() {
+    TerminationCoordinator.shared.flushSnapshotSync = {
+        SnapshotCheckpointer.shared.flushSync()
+    }
     TerminationCoordinator.shared.installHandlers()
     unsafe _terminationHandler = TerminationCoordinator.shared
 }

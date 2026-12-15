@@ -270,6 +270,21 @@ final class MacWindow: Window {
     }
 
     @MainActor
+    override var parkedUnhiddenGeometry: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? {
+        guard isParkedInCorner,
+              let prop = prevUnhiddenProportionalPositionInsideWorkspaceRect,
+              let monitorRect = nodeWorkspace?.workspaceMonitorInfo.rect
+        else { return nil }
+        let frame = Rect(
+            topLeftX: monitorRect.topLeftX + monitorRect.width * prop.x,
+            topLeftY: monitorRect.topLeftY + monitorRect.height * prop.y,
+            width: lastFloatingSize?.width ?? 0,
+            height: lastFloatingSize?.height ?? 0,
+        )
+        return (lastUnhiddenFrame: frame, sourceMonitorRect: monitorRect)
+    }
+
+    @MainActor
     override func applyRestoredParkedPosition(proportional: Point) {
         prevUnhiddenProportionalPositionInsideWorkspaceRect = proportional
         isParkedInCorner = true
@@ -377,6 +392,7 @@ private func unbindAndGetBindingDataForNewTilingWindow(_ workspace: Workspace, w
 /// pre-rule place meanwhile. The rules await (an AX title read per `%{window-title}`), and a session that runs in that gap
 /// must not draw or announce that place: see `Workspace.isHeldByPendingRules` and `windowSnapshotEntry`
 @MainActor private var windowsWithPendingRules: Set<OpaqueWindowId> = []
+@MainActor var hasAnyPendingRules: Bool { !windowsWithPendingRules.isEmpty }
 @MainActor private var layoutHeldByPendingRules = false
 
 @MainActor

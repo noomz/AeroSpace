@@ -9,6 +9,7 @@ final class TestWindow: Window, CustomStringConvertible {
     var nativeWindowIdForTest: UInt32? = nil
     var restoredParkedProportionalPosition: Point? = nil
     var isParkedForTest = false
+    var parkedUnhiddenGeometryForTest: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? = nil
 
     @MainActor
     private init(_ id: OpaqueWindowId, _ app: TestApp, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
@@ -59,6 +60,11 @@ final class TestWindow: Window, CustomStringConvertible {
     override var savedWindowKey: SavedWindowKey? {
         let nativeId = nativeWindowIdForTest ?? UInt32(exactly: windowId.rawId)
         return nativeId.map { SavedWindowKey(nativeWindowId: $0, pid: app.pid, appBundleId: app.rawAppBundleId) }
+    }
+
+    @MainActor
+    override var parkedUnhiddenGeometry: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? {
+        parkedUnhiddenGeometryForTest
     }
 
     @MainActor

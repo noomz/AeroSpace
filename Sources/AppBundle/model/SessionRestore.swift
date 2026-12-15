@@ -411,6 +411,10 @@ enum SessionRestore {
         pendingTemplateAdoptions.removeValue(forKey: workspaceName)
     }
 
+    static func currentLiveWindows() -> [Window] {
+        defaultLiveWindows()
+    }
+
     private static func defaultLiveWindows() -> [Window] {
         if isUnitTest {
             return Workspace.all.flatMap(\.allLeafWindowsRecursive) +

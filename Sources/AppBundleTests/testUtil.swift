@@ -58,6 +58,8 @@ func setUpWorkspacesForTests() {
     unsafe testMonitorInfos = nil
     gcMonitors()
     SessionRestore.resetStateForTests()
+    SnapshotCheckpointer.shared.resetForTests()
+    lastRefreshHadTimedOutApps = false
     initializeScreenLockState(isLocked: false)
     resetClosedWindowsCache()
     resetWindowEventsForTests()

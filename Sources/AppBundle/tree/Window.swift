@@ -57,6 +57,9 @@ open class Window: TreeNode, Hashable {
 
     var savedWindowKey: SavedWindowKey? { nil }
 
+    /// Unhidden frame and source monitor rect when this window is currently parked in a hide corner (I.rst.snapshot).
+    @MainActor var parkedUnhiddenGeometry: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? { nil }
+
     @MainActor func applyRestoredParkedPosition(proportional: Point) {}
 
     func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
