@@ -32,6 +32,7 @@ import Foundation
                         .min()?
                         .focusWorkspace()
                 }
+                SessionRestore.applySavedVisibilityBeforeRegistration()
             },
             runRegistrationAndRestore: {
                 await runHeavyCompleteRefreshSession(

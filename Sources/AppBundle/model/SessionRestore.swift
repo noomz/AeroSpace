@@ -132,6 +132,19 @@ enum SessionRestore {
         return true
     }
 
+    /// V84 (B18): before startup registration, show on each live monitor the workspace the snapshot showed there, so an
+    /// unmatched window's default startup placement (`monitorApproximation.visibleWorkspace`) lands on the restored
+    /// workspace instead of a fresh-start one. Explicit `on-window-detected` moves run later and still win
+    static func applySavedVisibilityBeforeRegistration(liveMonitors: [MonitorInfo]? = nil) {
+        guard let snapshot = pendingSnapshot else { return }
+        let monitors = liveMonitors ?? globalUnsortedMonitorInfos
+        let live = monitors.enumerated().map { LiveMonitorDescriptor(index: $0.offset, $0.element) }
+        let match = matchSavedMonitors(saved: snapshot.monitors, live: live, focusedWorkspace: snapshot.focusedWorkspace)
+        for (liveIdx, wsName) in match.visibleWorkspaceByLiveIndex.sorted(by: { $0.key < $1.key }) {
+            _ = monitors[liveIdx].setVisibleWorkspace(Workspace.get(byName: wsName))
+        }
+    }
+
     /// Exact 3-tuple match `(nativeWindowId, pid, appBundleId)` against the validated startup snapshot (V70).
     /// Returns true only while startup restore is still pending so callbacks are suppressed for matched windows
     /// during step (4) registration and never after `startupPhase == .ready`.

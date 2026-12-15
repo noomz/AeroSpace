@@ -863,4 +863,86 @@ struct SessionRestoreTest {
         assertEquals(globalFocus.workspace.name, "C")
         assertEquals(globalFocus.windowOrNil?.windowId, liveBuiltInWin.windowId)
     }
+
+    // MARK: - V84 (B18): restored visibility before startup registration
+
+    @Test func testV84_unmatchedStartupWindowLandsOnSavedVisibleWorkspaceOfItsMonitor() {
+        let builtIn = MockMonitorInfo(
+            monitorAppKitNsScreenScreensId: 1,
+            displayId: 100,
+            name: "Built-in Retina Display",
+            rect: Rect(topLeftX: -1512, topLeftY: 0, width: 1512, height: 982),
+            visibleRect: Rect(topLeftX: -1512, topLeftY: 32, width: 1512, height: 950),
+            isMain: false,
+            isBuiltIn: true,
+        )
+        let external = MockMonitorInfo(
+            monitorAppKitNsScreenScreensId: 2,
+            displayId: 200,
+            name: "Studio Display",
+            rect: Rect(topLeftX: 0, topLeftY: 0, width: 2560, height: 1440),
+            visibleRect: Rect(topLeftX: 0, topLeftY: 0, width: 2560, height: 1440),
+            isMain: true,
+            isBuiltIn: false,
+        )
+        unsafe testMonitorInfos = [builtIn, external]
+        gcMonitors()
+        // Fresh start: each monitor shows some other workspace than the snapshot did
+        _ = external.setVisibleWorkspace(Workspace.get(byName: "FRESH_EXT"))
+        _ = builtIn.setVisibleWorkspace(Workspace.get(byName: "FRESH_BUILTIN"))
+
+        let app = TestApp.other("com.example.v84")
+        let savedC = makeSavedWindow(id: 1, pid: app.pid, appBundleId: app.rawAppBundleId)
+        let snap = SessionSnapshot(
+            session: Self.testSession,
+            serverInstance: "srv-v84",
+            checkpointGeneration: 1,
+            sourceExperimentalNativeTabs: false,
+            savedAt: 1_797_240_000,
+            focusedWorkspace: "T",
+            focusedWindow: nil,
+            monitors: [
+                SavedMonitor(
+                    displayId: 100, topLeftCorner: SavedPoint(x: -1512, y: 0), name: "Built-in Retina Display",
+                    isMain: false, isBuiltIn: true, visibleWorkspace: "C",
+                    workspaces: [SavedWorkspace(
+                        name: "C",
+                        rootTilingNode: SavedContainer(orientation: .h, layout: .tiles, weight: 1, childIndicesInMruOrder: [0], children: [.window(savedC)]),
+                    )],
+                ),
+                SavedMonitor(
+                    displayId: 200, topLeftCorner: SavedPoint(x: 0, y: 0), name: "Studio Display",
+                    isMain: true, isBuiltIn: false, visibleWorkspace: "T",
+                    workspaces: [SavedWorkspace(
+                        name: "T",
+                        rootTilingNode: SavedContainer(orientation: .h, layout: .tiles, weight: 1, childIndicesInMruOrder: [], children: []),
+                    )],
+                ),
+            ],
+        )
+        let url = writeTempSnapshot(snap)
+        defer { SessionSnapshot.delete(at: url) }
+
+        SessionRestore.beginLoading()
+        assertTrue(SessionRestore.prepareFromDisk(url: url, expectedSession: Self.testSession))
+        SessionRestore.applySavedVisibilityBeforeRegistration(liveMonitors: [builtIn, external])
+        assertEquals(external.visibleWorkspace.name, "T")
+        assertEquals(builtIn.visibleWorkspace.name, "C")
+
+        // Startup registration's default placement for a window opened on the Studio while AeroSpace was down
+        let defaultWs = Point(x: 900, y: 600).monitorApproximation.visibleWorkspace
+        assertEquals(defaultWs.name, "T")
+        let liveC = TestWindow.new(id: 1, parent: Workspace.get(byName: "TMP").rootTilingContainer, app: app)
+        let arrival = TestWindow.new(id: 50, parent: defaultWs.rootTilingContainer, app: app)
+        // A window an on-window-detected rule already moved elsewhere keeps that workspace
+        let ruled = TestWindow.new(id: 51, parent: Workspace.get(byName: "E").rootTilingContainer, app: app)
+
+        assertTrue(SessionRestore.applyPendingRestoreIfNeeded(liveWindows: [liveC, arrival, ruled], liveMonitors: [builtIn, external]))
+        _ = SessionRestore.finishStartup(liveWindows: [liveC, arrival, ruled])
+
+        assertEquals(arrival.nodeWorkspace?.name, "T")
+        assertEquals(arrival.nodeWorkspace?.workspaceMonitorInfo.displayId, 200)
+        assertEquals(ruled.nodeWorkspace?.name, "E")
+        assertEquals(liveC.nodeWorkspace?.name, "C")
+    }
 }
