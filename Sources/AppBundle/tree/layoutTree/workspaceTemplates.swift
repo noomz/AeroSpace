@@ -125,8 +125,38 @@ func setWorkspaceTemplate(_ json: String, workspace workspaceName: String) -> Re
         workspaceTemplates[workspaceName]?.generation = payload.generation
         return .success(.unchanged)
     }
-    workspaceTemplates[workspaceName] = WorkspaceTemplateEntry(template: template, generation: payload.generation)
+    let pendingAdoption = SessionRestore.takePendingTemplateAdoption(for: workspaceName)
+    var entry = WorkspaceTemplateEntry(template: template, generation: payload.generation)
+    if let template,
+       let adoption = pendingAdoption,
+       adoption.monitor == template.monitor,
+       adoption.root == template.root,
+       let adoptedMembership = resolveTemplateAdoptionMembership(adoption.memberKeys)
+    {
+        entry.membership = adoptedMembership
+        entry.lastOutcome = .unchanged
+    }
+    workspaceTemplates[workspaceName] = entry
     return .success(.stored)
+}
+
+/// Resolves every saved `memberKey` from a restored snapshot to its live `OpaqueWindowId` (V73).
+/// Returns nil if any saved member closed while AeroSpace was down, so changed membership triggers projection.
+@MainActor
+private func resolveTemplateAdoptionMembership(_ memberKeys: [SavedWindowKey]) -> Set<OpaqueWindowId>? {
+    var liveByKey: [SavedWindowKey: OpaqueWindowId] = [:]
+    for window in SessionRestore.currentLiveWindows() {
+        guard let key = window.savedWindowKey else { continue }
+        if liveByKey[key] == nil {
+            liveByKey[key] = window.windowId
+        }
+    }
+    var resolved: Set<OpaqueWindowId> = []
+    for key in memberKeys {
+        guard let windowId = liveByKey[key] else { return nil }
+        resolved.insert(windowId)
+    }
+    return resolved
 }
 
 /// Why `template` can't be projected onto `workspace` now, or nil when it can

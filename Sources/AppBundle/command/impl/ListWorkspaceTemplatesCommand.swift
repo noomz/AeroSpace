@@ -10,6 +10,7 @@ struct ListWorkspaceTemplatesCommand: Command {
         if args.json {
             let listing = WorkspaceTemplateListing(
                 serverInstance: serverInstanceId,
+                session: WorkspaceTemplateListing.Session(SessionRestore.probeSessionInfo),
                 workspaces: entries.map { name, entry in
                     WorkspaceTemplateListing.Workspace(
                         workspace: name,
@@ -34,7 +35,45 @@ struct ListWorkspaceTemplatesCommand: Command {
 
 private struct WorkspaceTemplateListing: Encodable {
     let serverInstance: String
+    let session: Session
     let workspaces: [Workspace]
+
+    struct Session: Encodable {
+        let restored: Bool
+        let sourceInstance: String?
+        let checkpointGeneration: UInt64?
+        let windowIdsStable: Bool
+        let restoredWindowIds: [UInt64]
+        let unmatchedWindowIds: [UInt64]
+
+        init(_ info: StartupSessionInfo) {
+            self.restored = info.restored
+            self.sourceInstance = info.sourceInstance
+            self.checkpointGeneration = info.checkpointGeneration
+            self.windowIdsStable = info.windowIdsStable
+            self.restoredWindowIds = info.restoredWindowIds
+            self.unmatchedWindowIds = info.unmatchedWindowIds
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case restored
+            case sourceInstance = "source-instance"
+            case checkpointGeneration = "checkpoint-generation"
+            case windowIdsStable = "window-ids-stable"
+            case restoredWindowIds = "restored-window-ids"
+            case unmatchedWindowIds = "unmatched-window-ids"
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(restored, forKey: .restored)
+            try c.encode(sourceInstance, forKey: .sourceInstance) // null when not restored
+            try c.encode(checkpointGeneration, forKey: .checkpointGeneration) // null when not restored
+            try c.encode(windowIdsStable, forKey: .windowIdsStable)
+            try c.encode(restoredWindowIds, forKey: .restoredWindowIds)
+            try c.encode(unmatchedWindowIds, forKey: .unmatchedWindowIds)
+        }
+    }
 
     struct Workspace: Encodable {
         let workspace: String
@@ -60,6 +99,7 @@ private struct WorkspaceTemplateListing: Encodable {
 
     enum CodingKeys: String, CodingKey {
         case serverInstance = "server-instance"
+        case session
         case workspaces
     }
 }

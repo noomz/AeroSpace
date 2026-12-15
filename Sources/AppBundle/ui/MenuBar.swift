@@ -67,7 +67,7 @@ public func menuBar(viewModel: TrayMenuModel) -> some Scene { // todo should it 
         }
         Button("Quit \(aeroSpaceAppName)") {
             Task.startUnstructured {
-                terminationHandler?.beforeTermination()
+                terminationHandler?.beforeTermination(.cleanMenuQuit)
                 terminateApp()
             }
         }.keyboardShortcut("Q", modifiers: .command)

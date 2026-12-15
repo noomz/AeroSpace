@@ -72,6 +72,13 @@ func windowDiffFreeze(isLocked: Bool, unlockPending: Bool, endOfHeavySession: Bo
 
 @MainActor private var windowSnapshot: WindowSnapshot? = nil
 @MainActor private var unlockPending = false
+@MainActor var isWindowSnapshotSeededForTest: Bool { windowSnapshot != nil }
+
+@MainActor func resetWindowEventsForTests() {
+    windowSnapshot = nil
+    unlockPending = false
+    pendingWindowMoves = []
+}
 /// Held until the refresh has asked exclusive tiling, so the draw is not the first thing that
 /// places the window. Flushed unjudged when that refresh does not draw.
 @MainActor private var pendingWindowMoves: [ServerEvent] = []

@@ -3,7 +3,10 @@ import Common
 
 final class MacWindow: Window {
     let macApp: MacApp
-    private var prevUnhiddenProportionalPositionInsideWorkspaceRect: Point?
+    private(set) var prevUnhiddenProportionalPositionInsideWorkspaceRect: Point?
+    /// Explicit corner-parking state, separate from `prevUnhiddenProportionalPositionInsideWorkspaceRect`
+    /// (which is also saved when entering macOS native fullscreen/minimize/hide without parking in a corner).
+    private(set) var isParkedInCorner: Bool = false
     /// The monitor the window was on when it moved into the private Space; nil while it isn't there
     private var privateSpaceMonitorRect: Rect?
 
@@ -48,7 +51,9 @@ final class MacWindow: Window {
 
         try await withRulesPending(window) {
             try await debugWindowsIfRecording(window, .cancellable)
-            if try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) {
+            if try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window),
+               !SessionRestore.isMatchedWindow(window)
+            {
                 await runOnWindowDetected(ifConventional: window)
             }
         }
@@ -152,7 +157,7 @@ final class MacWindow: Window {
     @discardableResult
     func saveFloatingPositionIfNeeded() async throws -> Bool {
         guard !screenSleepWakeInProgress else { return false }
-        guard !isHiddenInCorner else { return true }
+        guard prevUnhiddenProportionalPositionInsideWorkspaceRect == nil else { return true }
         guard let workspace = nodeWorkspace else { return false }
         let workspaceRect = workspace.workspaceMonitorInfo.rect
         let visibleRect = workspace.workspaceMonitorInfo.visibleRect
@@ -160,7 +165,7 @@ final class MacWindow: Window {
         // Check again after the suspension point above. Another hideInCorner/unhideFromCorner
         // cycle may have already saved the correct position while this AX read was awaiting.
         guard !screenSleepWakeInProgress else { return false }
-        guard !isHiddenInCorner else { return true }
+        guard prevUnhiddenProportionalPositionInsideWorkspaceRect == nil else { return true }
         guard let snapshot = floatingPositionSnapshot(
             windowRect: windowRect,
             workspaceRect: workspaceRect,
@@ -211,10 +216,12 @@ final class MacWindow: Window {
                 p = nodeMonitorInfo.visibleRect.bottomRightCorner - onePixelOffset
         }
         setAxFrame(p, nil)
+        isParkedInCorner = true
     }
 
     @MainActor
     func unhideFromCorner() {
+        isParkedInCorner = false
         guard let prevUnhiddenProportionalPositionInsideWorkspaceRect else { return }
         guard let nodeWorkspace else { return } // hiding only makes sense for workspace windows
         guard let parent else { return }
@@ -249,6 +256,7 @@ final class MacWindow: Window {
 
     @MainActor
     func markHiddenInPrivateSpace(monitorRect: Rect) {
+        isParkedInCorner = false
         privateSpaceMonitorRect = monitorRect
     }
 
@@ -256,6 +264,31 @@ final class MacWindow: Window {
 
     /// The window server's id. PrivateSpace needs it: SkyLight and the crash journal know only native ids
     var nativeWindowId: UInt32? { macApp.nativeWindowId(of: windowId) }
+
+    override var savedWindowKey: SavedWindowKey? {
+        nativeWindowId.map { SavedWindowKey(nativeWindowId: $0, pid: app.pid, appBundleId: app.rawAppBundleId) }
+    }
+
+    @MainActor
+    override var parkedUnhiddenGeometry: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? {
+        guard isParkedInCorner,
+              let prop = prevUnhiddenProportionalPositionInsideWorkspaceRect,
+              let monitorRect = nodeWorkspace?.workspaceMonitorInfo.rect
+        else { return nil }
+        let frame = Rect(
+            topLeftX: monitorRect.topLeftX + monitorRect.width * prop.x,
+            topLeftY: monitorRect.topLeftY + monitorRect.height * prop.y,
+            width: lastFloatingSize?.width ?? 0,
+            height: lastFloatingSize?.height ?? 0,
+        )
+        return (lastUnhiddenFrame: frame, sourceMonitorRect: monitorRect)
+    }
+
+    @MainActor
+    override func applyRestoredParkedPosition(proportional: Point) {
+        prevUnhiddenProportionalPositionInsideWorkspaceRect = proportional
+        isParkedInCorner = true
+    }
 
     var canHideInPrivateSpace: Bool {
         guard let parent else { return false }
@@ -292,7 +325,7 @@ final class MacWindow: Window {
         unhideFromCorner()
     }
 
-    var isHiddenInCorner: Bool { prevUnhiddenProportionalPositionInsideWorkspaceRect != nil }
+    var isHiddenInCorner: Bool { isParkedInCorner }
 
     override var isHidden: Bool { isHiddenInCorner || isHiddenInPrivateSpace }
 
@@ -334,6 +367,12 @@ private func unbindAndGetBindingDataForNewWindow(_ windowId: OpaqueWindowId, _ m
     }
 }
 
+@MainActor
+func bindNewTilingWindowSynchronously(_ workspace: Workspace, window: Window) {
+    let data = unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
+    window.bind(to: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
+}
+
 // The function is private because it's unsafe. It leaves the window in unbound state
 @MainActor
 private func unbindAndGetBindingDataForNewTilingWindow(_ workspace: Workspace, window: Window?) -> BindingData {
@@ -353,6 +392,7 @@ private func unbindAndGetBindingDataForNewTilingWindow(_ workspace: Workspace, w
 /// pre-rule place meanwhile. The rules await (an AX title read per `%{window-title}`), and a session that runs in that gap
 /// must not draw or announce that place: see `Workspace.isHeldByPendingRules` and `windowSnapshotEntry`
 @MainActor private var windowsWithPendingRules: Set<OpaqueWindowId> = []
+@MainActor var hasAnyPendingRules: Bool { !windowsWithPendingRules.isEmpty }
 @MainActor private var layoutHeldByPendingRules = false
 
 @MainActor

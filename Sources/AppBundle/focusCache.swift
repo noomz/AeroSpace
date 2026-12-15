@@ -17,6 +17,10 @@ func ignoreFocusFromAppIfNeeded(bundleId: String?) -> Bool {
 ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
 /// Alternative names: takeFocusFromMacOs, syncFocusFromMacOs
 @MainActor func updateFocusCache(_ nativeFocused: Window?) {
+    if startupPhase == .restoring {
+        lastKnownNativeFocusedWindowId = nativeFocused?.windowId
+        return
+    }
     if nativeFocused?.parent is MacosPopupWindowsContainer {
         return
     }

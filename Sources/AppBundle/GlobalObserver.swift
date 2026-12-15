@@ -17,23 +17,32 @@ enum GlobalObserver {
 
         let notifName = notification.name.rawValue
         Task.startUnstructured { @MainActor in
-            if !TrayMenuModel.shared.isEnabled { return }
-            if notifName == NSWorkspace.didActivateApplicationNotification.rawValue,
-               ignoreFocusFromAppIfNeeded(bundleId: bundleId)
-            {
-                return
-            }
-            if notifName == NSWorkspace.didActivateApplicationNotification.rawValue {
-                scheduleCancellableCompleteRefreshSession(.globalObserver(notifName), optimisticallyPreLayoutWorkspaces: true)
-            } else {
-                scheduleCancellableCompleteRefreshSession(.globalObserver(notifName))
-            }
+            dispatchNotification(notifName: notifName, bundleId: bundleId)
         }
+    }
+
+    @MainActor
+    @discardableResult
+    static func dispatchNotification(notifName: String, bundleId: String?) -> Bool {
+        if startupPhase != .ready { return false }
+        if !TrayMenuModel.shared.isEnabled { return false }
+        if notifName == NSWorkspace.didActivateApplicationNotification.rawValue,
+           ignoreFocusFromAppIfNeeded(bundleId: bundleId)
+        {
+            return false
+        }
+        if notifName == NSWorkspace.didActivateApplicationNotification.rawValue {
+            scheduleCancellableCompleteRefreshSession(.globalObserver(notifName), optimisticallyPreLayoutWorkspaces: true)
+        } else {
+            scheduleCancellableCompleteRefreshSession(.globalObserver(notifName))
+        }
+        return true
     }
 
     private static func onHideApp(_ notification: Notification) {
         let notifName = notification.name.rawValue
         Task.startUnstructured { @MainActor in
+            if startupPhase != .ready { return }
             guard let token: RunSessionGuard = .isServerEnabled else { return }
             try await runLightSession(.globalObserver(notifName), token) {
                 if config.automaticallyUnhideMacosHiddenApps {
@@ -59,6 +68,7 @@ enum GlobalObserver {
         let notifName = notification.name.rawValue
         let isSleepNotification = notification.name == NSWorkspace.screensDidSleepNotification
         Task.startUnstructured { @MainActor in
+            if startupPhase != .ready { return }
             screenSleepWakeInProgress = true
             cancelCancellableCompleteRefreshSession()
             screenSleepWakeTask?.cancel()
@@ -110,10 +120,11 @@ enum GlobalObserver {
         dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in
             Task.startUnstructured { @MainActor in
                 onScreenUnlocked()
-                guard TrayMenuModel.shared.isEnabled else { return }
+                guard startupPhase == .ready, TrayMenuModel.shared.isEnabled else { return }
                 scheduleCancellableCompleteRefreshSession(.globalObserver("com.apple.screenIsUnlocked"))
                 // A workspace that still waits for a window that closed behind the lock is laid out once the wait ends
                 try? await Task.sleep(for: windowsReturnHoldCap)
+                guard startupPhase == .ready else { return }
                 scheduleCancellableCompleteRefreshSession(.globalObserver("com.apple.screenIsUnlocked"))
             }
         }
@@ -124,6 +135,7 @@ enum GlobalObserver {
             //  resetManipulatedWithMouseIfPossible might call its own refreshSession
             //  The end of the callback calls refreshSession
             Task.startUnstructured { @MainActor in
+                if startupPhase != .ready { return }
                 try await resetManipulatedWithMouseIfPossible()
                 let mouseLocation = mouseLocation
                 let clickedMonitor = mouseLocation.monitorApproximation

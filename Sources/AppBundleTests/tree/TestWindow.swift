@@ -5,6 +5,11 @@ import Common
 final class TestWindow: Window, CustomStringConvertible {
     private var _rect: Rect?
     var isMacosFullscreenForTest = false
+    var isMacosMinimizedForTest = false
+    var nativeWindowIdForTest: UInt32? = nil
+    var restoredParkedProportionalPosition: Point? = nil
+    var isParkedForTest = false
+    var parkedUnhiddenGeometryForTest: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? = nil
 
     @MainActor
     private init(_ id: OpaqueWindowId, _ app: TestApp, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
@@ -52,7 +57,24 @@ final class TestWindow: Window, CustomStringConvertible {
         )
     }
 
+    override var savedWindowKey: SavedWindowKey? {
+        let nativeId = nativeWindowIdForTest ?? UInt32(exactly: windowId.rawId)
+        return nativeId.map { SavedWindowKey(nativeWindowId: $0, pid: app.pid, appBundleId: app.rawAppBundleId) }
+    }
+
+    @MainActor
+    override var parkedUnhiddenGeometry: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? {
+        parkedUnhiddenGeometryForTest
+    }
+
+    @MainActor
+    override func applyRestoredParkedPosition(proportional: Point) {
+        restoredParkedProportionalPosition = proportional
+        isParkedForTest = true
+    }
+
     override func isMacosFullscreen(_ cm: CancellationMode) async throws -> Bool { isMacosFullscreenForTest }
+    override func isMacosMinimized(_ cm: CancellationMode) async throws -> Bool { isMacosMinimizedForTest }
 }
 
 extension OpaqueWindowId: ExpressibleByIntegerLiteral {

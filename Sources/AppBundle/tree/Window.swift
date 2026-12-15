@@ -11,6 +11,8 @@ open class Window: TreeNode, Hashable {
     var noOuterGapsInFullscreen: Bool = false
     var layoutReason: LayoutReason = .standard
     var lifeStatus: WindowLifeStatus = .alive
+    /// Saved workspace name while minimized in global `macosMinimizedWindowsContainer` (V71).
+    var minimizedFromWorkspaceName: String? = nil
 
     @MainActor
     init(id: OpaqueWindowId, _ app: any AbstractApp, lastFloatingSize: CGSize?, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat, index: Int) {
@@ -52,6 +54,13 @@ open class Window: TreeNode, Hashable {
     @MainActor func nativeFocus() { die("Not implemented") }
     func getAxRect(_ cm: CancellationMode) async throws -> Rect? { die("Not implemented") }
     func getCenter(_ cm: CancellationMode) async throws -> Point? { try await getAxRect(cm)?.center }
+
+    var savedWindowKey: SavedWindowKey? { nil }
+
+    /// Unhidden frame and source monitor rect when this window is currently parked in a hide corner (I.rst.snapshot).
+    @MainActor var parkedUnhiddenGeometry: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? { nil }
+
+    @MainActor func applyRestoredParkedPosition(proportional: Point) {}
 
     func setAxFrame(_ topLeft: Point?, _ size: CGSize?) { die("Not implemented") }
 }

@@ -268,4 +268,184 @@ struct WorkspaceTemplateCommandTest {
         #expect(parseCommand("set-workspace-template --workspace C --clear").errorOrNil != nil)
         assertNil(parseCommand("set-workspace-template --workspace C --stdin --apply").errorOrNil)
     }
+
+    // MARK: - T62 (I.rst.probe, V70, V74, C39): immutable session provenance on list-workspace-templates --json
+
+    private func listTemplatesJsonObject() async throws -> [String: Any] {
+        let json = try #require(await runCmd("list-workspace-templates --json").stdout.singleOrNil())
+        return try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+    }
+
+    private func makeRestoredSnapshot(
+        session: String,
+        serverInstance: String,
+        checkpointGeneration: UInt64,
+        sourceExperimentalNativeTabs: Bool,
+        savedWindows: [SavedWindow],
+    ) -> SessionSnapshot {
+        SessionSnapshot(
+            session: session,
+            serverInstance: serverInstance,
+            checkpointGeneration: checkpointGeneration,
+            sourceExperimentalNativeTabs: sourceExperimentalNativeTabs,
+            savedAt: 1_797_240_000,
+            focusedWorkspace: "T",
+            focusedWindow: savedWindows.first?.key,
+            monitors: [
+                SavedMonitor(
+                    displayId: 1,
+                    topLeftCorner: SavedPoint(x: 0, y: 0),
+                    name: "Test Monitor",
+                    isMain: true,
+                    isBuiltIn: false,
+                    visibleWorkspace: "T",
+                    workspaces: [
+                        SavedWorkspace(
+                            name: "T",
+                            rootTilingNode: SavedContainer(
+                                orientation: .h,
+                                layout: .tiles,
+                                weight: 1,
+                                childIndicesInMruOrder: Array(savedWindows.indices),
+                                children: savedWindows.map { .window($0) },
+                            ),
+                            mostRecentWindow: savedWindows.first?.key,
+                        ),
+                    ],
+                ),
+            ],
+        )
+    }
+
+    @Test func jsonIncludesUnrestoredSessionWithExplicitNullsAndLatchedTabsFallback() async throws {
+        let prevTabs = unsafe _experimentalNativeTabs
+        defer { unsafe _experimentalNativeTabs = prevTabs }
+
+        unsafe _experimentalNativeTabs = false
+        config.experimentalNativeTabs = true // unlatched fallback must read startup-latched _experimentalNativeTabs, not config
+
+        let unlatched = try await listTemplatesJsonObject()
+        let unlatchedSession = try #require(unlatched["session"] as? [String: Any])
+        assertEquals(unlatchedSession["restored"] as? Bool, false)
+        #expect(unlatchedSession["source-instance"] is NSNull)
+        #expect(unlatchedSession["checkpoint-generation"] is NSNull)
+        assertEquals(unlatchedSession["window-ids-stable"] as? Bool, true)
+        assertEquals((unlatchedSession["restored-window-ids"] as? [NSNumber])?.map(\.uint64Value), [])
+        assertEquals((unlatchedSession["unmatched-window-ids"] as? [NSNumber])?.map(\.uint64Value), [])
+
+        let ws = Workspace.get(byName: "T")
+        let w20 = templateWindow(20, safari, on: ws)
+        let w5 = templateWindow(5, textEdit, on: ws)
+        SessionRestore.beginLoading()
+        _ = SessionRestore.finishStartup(liveWindows: [w20, w5])
+
+        let parsed = try await listTemplatesJsonObject()
+        let session = try #require(parsed["session"] as? [String: Any])
+        assertEquals(session["restored"] as? Bool, false)
+        #expect(session["source-instance"] is NSNull)
+        #expect(session["checkpoint-generation"] is NSNull)
+        assertEquals(session["window-ids-stable"] as? Bool, true)
+        assertEquals((session["restored-window-ids"] as? [NSNumber])?.map(\.uint64Value), [])
+        assertEquals((session["unmatched-window-ids"] as? [NSNumber])?.map(\.uint64Value), [5, 20])
+    }
+
+    @Test func jsonIncludesRestoredSessionProvenanceAndStaysImmutableAfterReady() async throws {
+        let prevTabs = unsafe _experimentalNativeTabs
+        defer { unsafe _experimentalNativeTabs = prevTabs }
+        unsafe _experimentalNativeTabs = false
+
+        let ws = Workspace.get(byName: "T")
+        let kitty = TestApp.other("space.noomz.kitty")
+        let chrome = TestApp.other("com.google.Chrome")
+        let wRestoredB = TestWindow.new(id: 272991, parent: ws.rootTilingContainer, app: kitty)
+        let wRestoredA = TestWindow.new(id: 267945, parent: ws.rootTilingContainer, app: chrome)
+        let wUnmatched = TestWindow.new(id: 275001, parent: ws.rootTilingContainer, app: chrome)
+
+        let saved = [
+            SavedWindow(key: SavedWindowKey(nativeWindowId: 272991, pid: kitty.pid, appBundleId: kitty.rawAppBundleId)),
+            SavedWindow(key: SavedWindowKey(nativeWindowId: 267945, pid: chrome.pid, appBundleId: chrome.rawAppBundleId)),
+        ]
+        let testSessionId = "boot-t62/login-t62"
+        let snap = makeRestoredSnapshot(
+            session: testSessionId,
+            serverInstance: "prev-instance-uuid",
+            checkpointGeneration: 42,
+            sourceExperimentalNativeTabs: false,
+            savedWindows: saved,
+        )
+        let url = FileManager.default.temporaryDirectory
+            .appending(component: "aerospace-t62-test-\(UUID().uuidString).json")
+        assertTrue(snap.write(to: url))
+        defer { SessionSnapshot.delete(at: url) }
+
+        SessionRestore.beginLoading()
+        assertTrue(SessionRestore.prepareFromDisk(url: url, expectedSession: testSessionId))
+        assertTrue(SessionRestore.applyPendingRestoreIfNeeded(liveWindows: [wRestoredB, wRestoredA, wUnmatched]))
+        _ = SessionRestore.finishStartup(liveWindows: [wRestoredB, wRestoredA, wUnmatched])
+
+        let before = try await listTemplatesJsonObject()
+        let sessionBefore = try #require(before["session"] as? [String: Any])
+        assertEquals(sessionBefore["restored"] as? Bool, true)
+        assertEquals(sessionBefore["source-instance"] as? String, "prev-instance-uuid")
+        assertEquals((sessionBefore["checkpoint-generation"] as? NSNumber)?.uint64Value, 42)
+        assertEquals(sessionBefore["window-ids-stable"] as? Bool, true)
+        assertEquals((sessionBefore["restored-window-ids"] as? [NSNumber])?.map(\.uint64Value), [267945, 272991])
+        assertEquals((sessionBefore["unmatched-window-ids"] as? [NSNumber])?.map(\.uint64Value), [275001])
+
+        // Post-ready mutations must not alter the emitted session provenance (I.rst.probe, V70, V74)
+        config.experimentalNativeTabs = true
+        unsafe _experimentalNativeTabs = true
+        templateWindow(999999, safari, on: ws)
+        wUnmatched.unbindFromParent()
+        assertEquals(await setTemplate("C", threeAppTemplate, generation: 1).exitCode.rawValue, 0)
+
+        let after = try await listTemplatesJsonObject()
+        let sessionAfter = try #require(after["session"] as? [String: Any])
+        let encBefore = try JSONSerialization.data(withJSONObject: sessionBefore, options: [.sortedKeys])
+        let encAfter = try JSONSerialization.data(withJSONObject: sessionAfter, options: [.sortedKeys])
+        assertEquals(String(decoding: encAfter, as: UTF8.self), String(decoding: encBefore, as: UTF8.self))
+    }
+
+    @Test func jsonWindowIdsStableReflectsSourceAndCurrentLatchedExperimentalNativeTabs() async throws {
+        let prevTabs = unsafe _experimentalNativeTabs
+        defer { unsafe _experimentalNativeTabs = prevTabs }
+
+        func probeWindowIdsStable(sourceTabs: Bool, currentTabs: Bool) async throws -> Bool {
+            setUpWorkspacesForTests()
+            workspaceTemplates = [:]
+            unsafe _experimentalNativeTabs = currentTabs
+            config.experimentalNativeTabs = !currentTabs // config reload drift must be ignored; latched value governs
+
+            let ws = Workspace.get(byName: "T")
+            let app = TestApp.other("space.noomz.kitty")
+            let win = TestWindow.new(id: 101, parent: ws.rootTilingContainer, app: app)
+            let saved = [SavedWindow(key: SavedWindowKey(nativeWindowId: 101, pid: app.pid, appBundleId: app.rawAppBundleId))]
+            let testSessionId = "boot-t62-tabs/login-t62-tabs"
+            let snap = makeRestoredSnapshot(
+                session: testSessionId,
+                serverInstance: "srv-tabs",
+                checkpointGeneration: 7,
+                sourceExperimentalNativeTabs: sourceTabs,
+                savedWindows: saved,
+            )
+            let url = FileManager.default.temporaryDirectory
+                .appending(component: "aerospace-t62-tabs-\(UUID().uuidString).json")
+            assertTrue(snap.write(to: url))
+            defer { SessionSnapshot.delete(at: url) }
+
+            SessionRestore.beginLoading()
+            assertTrue(SessionRestore.prepareFromDisk(url: url, expectedSession: testSessionId))
+            assertTrue(SessionRestore.applyPendingRestoreIfNeeded(liveWindows: [win]))
+            _ = SessionRestore.finishStartup(liveWindows: [win])
+
+            let parsed = try await listTemplatesJsonObject()
+            let session = try #require(parsed["session"] as? [String: Any])
+            return try #require(session["window-ids-stable"] as? Bool)
+        }
+
+        assertEquals(try await probeWindowIdsStable(sourceTabs: false, currentTabs: false), true)
+        assertEquals(try await probeWindowIdsStable(sourceTabs: true, currentTabs: false), false)
+        assertEquals(try await probeWindowIdsStable(sourceTabs: false, currentTabs: true), false)
+        assertEquals(try await probeWindowIdsStable(sourceTabs: true, currentTabs: true), false)
+    }
 }

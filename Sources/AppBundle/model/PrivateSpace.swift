@@ -2,48 +2,142 @@ import AppKit
 import Common
 
 @MainActor
+protocol PrivateSpaceSkyLight {
+    func createSpace() -> UInt64?
+    func moveWindows(_ windowIds: [UInt32], toSpace spaceId: UInt64)
+    func destroySpace(_ spaceId: UInt64)
+    func desktopSpace(ofDisplayAt point: CGPoint) -> UInt64
+    func spaceIds(ofWindow windowId: UInt32) -> Set<UInt64>
+    func userVisibleSpaceIds() -> Set<UInt64>
+}
+
+@MainActor
+struct PrivateSpaceEnvironment {
+    var skyLight: () -> (any PrivateSpaceSkyLight)?
+    var sessionId: () -> String
+    var windowCenter: (UInt32) -> CGPoint?
+    var journalUrl: () -> URL
+
+    static let live = PrivateSpaceEnvironment(
+        skyLight: { AppBundle.skyLight },
+        sessionId: { bootAndLoginSessionId() },
+        windowCenter: { AppBundle.windowCenter($0) },
+        journalUrl: { PrivateSpaceJournal.url },
+    )
+}
+
+struct PrivateSpaceRecoveryResult: Equatable, Sendable {
+    let restoredIds: Set<UInt32>
+    let strandedIds: Set<UInt32>
+
+    var hasStrandedWindows: Bool { !strandedIds.isEmpty }
+
+    static let empty = PrivateSpaceRecoveryResult(restoredIds: [], strandedIds: [])
+}
+
+struct PrivateSpaceJournalEntry: Codable, Equatable, Sendable {
+    let spaceId: UInt64
+    var windowIds: Set<UInt32>
+}
+
+@MainActor
 final class PrivateSpace {
     @MainActor static private(set) var current: PrivateSpace? = nil
     @MainActor private static var isUnsupported = false
+    @MainActor static private(set) var lastRecoveryResult: PrivateSpaceRecoveryResult = .empty
+    @MainActor static private(set) var preservedStrandedEntries: [PrivateSpaceJournalEntry] = []
 
-    private var journal: PrivateSpaceJournal
-
-    private init(_ journal: PrivateSpaceJournal) {
-        self.journal = journal
+    /// True while `recoverFromJournal()` left windows stranded in a previous private Space (C37).
+    @MainActor static var hasStrandedRecoveryWindows: Bool {
+        lastRecoveryResult.hasStrandedWindows || !preservedStrandedEntries.isEmpty
     }
 
-    static func getOrCreate() -> PrivateSpace? {
+    private var journal: PrivateSpaceJournal
+    private let env: PrivateSpaceEnvironment
+
+    private init(_ journal: PrivateSpaceJournal, env: PrivateSpaceEnvironment) {
+        self.journal = journal
+        self.env = env
+    }
+
+    static func resetStateForTests() {
+        current = nil
+        isUnsupported = false
+        lastRecoveryResult = .empty
+        preservedStrandedEntries = []
+    }
+
+    static func getOrCreate(env: PrivateSpaceEnvironment = .live) -> PrivateSpace? {
         if let current { return current }
         if isUnsupported { return nil }
-        guard let skyLight, let spaceId = skyLight.createSpace() else {
+        guard let skyLight = env.skyLight(), let spaceId = skyLight.createSpace() else {
             isUnsupported = true
             eprint("Can't create a private Space. Falling back to hiding windows in the screen corner")
             return nil
         }
-        let journal = PrivateSpaceJournal(session: bootAndLoginSessionId(), spaceId: spaceId, windowIds: [])
-        guard journal.write() else {
+        let session = env.sessionId()
+        let journalUrl = env.journalUrl()
+
+        // Preserve any stranded entries from recovery AND defensively from any same-session journal
+        // still on disk so getOrCreate() can never overwrite stranded window tracking (V71).
+        var carriedEntries = preservedStrandedEntries
+        if let existing = PrivateSpaceJournal.read(from: journalUrl), existing.session == session {
+            carriedEntries.append(contentsOf: existing.allEntries.filter { !$0.windowIds.isEmpty })
+        }
+        let mergedCarried = PrivateSpaceJournal.mergeEntries(carriedEntries).filter { !$0.windowIds.isEmpty }
+        preservedStrandedEntries = mergedCarried
+
+        var initialWindowIds: Set<UInt32> = []
+        var strandedEntries: [PrivateSpaceJournalEntry] = []
+        for entry in mergedCarried {
+            if entry.spaceId == spaceId {
+                initialWindowIds.formUnion(entry.windowIds)
+            } else {
+                strandedEntries.append(entry)
+            }
+        }
+
+        let journal = PrivateSpaceJournal(
+            session: session,
+            spaceId: spaceId,
+            windowIds: initialWindowIds,
+            strandedEntries: strandedEntries,
+        )
+        guard journal.write(to: journalUrl) else {
             skyLight.destroySpace(spaceId)
             isUnsupported = true
             eprint("Falling back to hiding windows in the screen corner")
             return nil
         }
-        current = PrivateSpace(journal)
+        current = PrivateSpace(journal, env: env)
         return current
     }
 
     /// Returns false when the windows weren't stashed, because a crash would strand windows the journal doesn't name
     func stash(_ windows: [MacWindow], monitorRect: Rect) -> Bool {
-        guard let skyLight else { return false }
+        guard let skyLight = env.skyLight() else { return false }
         if windows.isEmpty { return true }
         let state = signposter.beginInterval(#function, "windows: \(windows.count)")
         defer { signposter.endInterval(#function, state) }
         let windowIds = windows.compactMap(\.nativeWindowId)
+        guard recordStashedWindowIds(windowIds, using: skyLight) else { return false }
+        windows.forEach { $0.markHiddenInPrivateSpace(monitorRect: monitorRect) }
+        return true
+    }
+
+    /// Internal helper to exercise journal-preserving stash writes in unit tests without live AX windows.
+    func stashWindowIds(_ windowIds: [UInt32]) -> Bool {
+        guard let skyLight = env.skyLight() else { return false }
+        if windowIds.isEmpty { return true }
+        return recordStashedWindowIds(windowIds, using: skyLight)
+    }
+
+    private func recordStashedWindowIds(_ windowIds: [UInt32], using skyLight: any PrivateSpaceSkyLight) -> Bool {
         var updated = journal
         updated.windowIds.formUnion(windowIds)
-        guard updated.write() else { return false }
+        guard updated.write(to: env.journalUrl()) else { return false }
         journal = updated
         skyLight.moveWindows(windowIds, toSpace: journal.spaceId)
-        windows.forEach { $0.markHiddenInPrivateSpace(monitorRect: monitorRect) }
         return true
     }
 
@@ -51,67 +145,170 @@ final class PrivateSpace {
     /// macOS 27.2 pulled windows back in after they had left it, and nothing else would bring them out.
     /// Even AeroSpace's own connection can't see the private Space, so such a window reports no user Space
     func stranded(_ windowIds: [UInt32]) -> [UInt32] {
-        guard let skyLight, !windowIds.isEmpty else { return [] }
+        guard let skyLight = env.skyLight(), !windowIds.isEmpty else { return [] }
         let userSpaceIds = skyLight.userVisibleSpaceIds()
         if userSpaceIds.isEmpty { return [] }
         return windowIds.filter { skyLight.spaceIds(ofWindow: $0).isDisjoint(with: userSpaceIds) }
     }
 
     func unstash(_ windowIds: [UInt32], toDisplayAt point: CGPoint) {
-        guard let skyLight, !windowIds.isEmpty else { return }
+        guard let skyLight = env.skyLight(), !windowIds.isEmpty else { return }
         let state = signposter.beginInterval(#function, "windows: \(windowIds.count)")
         defer { signposter.endInterval(#function, state) }
         skyLight.moveWindows(windowIds, toSpace: skyLight.desktopSpace(ofDisplayAt: point))
         journal.windowIds.subtract(windowIds)
-        _ = journal.write() // A stale entry only names a window that is already back
+        _ = journal.write(to: env.journalUrl()) // A stale entry only names a window that is already back
     }
 
     func restoreWindowsAndDestroy() {
-        PrivateSpace.restore(journal, PrivateSpaceRecovery(windowIdsToRestore: journal.windowIds.sorted(), spaceIdToDestroy: journal.spaceId))
+        let userVisibleSpaceIds = env.skyLight()?.userVisibleSpaceIds() ?? []
+        let recovery = PrivateSpaceRecovery(journal, session: journal.session, userVisibleSpaceIds: userVisibleSpaceIds)
+        let result = PrivateSpace.restore(journal, recovery, env: env)
+        PrivateSpace.lastRecoveryResult = result
         PrivateSpace.current = nil
     }
 
-    static func recoverFromJournal() {
-        guard let journal = PrivateSpaceJournal.read() else { return }
-        restore(journal, PrivateSpaceRecovery(journal, session: bootAndLoginSessionId(), userVisibleSpaceIds: skyLight?.userVisibleSpaceIds() ?? []))
+    @discardableResult
+    static func recoverFromJournal(env: PrivateSpaceEnvironment = .live) -> PrivateSpaceRecoveryResult {
+        let journalUrl = env.journalUrl()
+        guard let journal = PrivateSpaceJournal.read(from: journalUrl) else {
+            preservedStrandedEntries = []
+            lastRecoveryResult = .empty
+            return .empty
+        }
+        let currentSession = env.sessionId()
+        guard journal.session == currentSession else {
+            // Stale journal from another boot or login session: discard without touching current Spaces
+            PrivateSpaceJournal.delete(at: journalUrl)
+            preservedStrandedEntries = []
+            lastRecoveryResult = .empty
+            return .empty
+        }
+        guard let skyLight = env.skyLight() else {
+            let nonEmpty = journal.allEntries.filter { !$0.windowIds.isEmpty }
+            if nonEmpty.isEmpty {
+                PrivateSpaceJournal.delete(at: journalUrl)
+                preservedStrandedEntries = []
+                lastRecoveryResult = .empty
+                return .empty
+            }
+            let strandedIds = nonEmpty.reduce(into: Set<UInt32>()) { $0.formUnion($1.windowIds) }
+            preservedStrandedEntries = nonEmpty
+            let result = PrivateSpaceRecoveryResult(restoredIds: [], strandedIds: strandedIds)
+            lastRecoveryResult = result
+            return result
+        }
+        let recovery = PrivateSpaceRecovery(
+            journal,
+            session: currentSession,
+            userVisibleSpaceIds: skyLight.userVisibleSpaceIds(),
+        )
+        let result = restore(journal, recovery, env: env)
+        lastRecoveryResult = result
+        return result
     }
 
-    private static func restore(_ journal: PrivateSpaceJournal, _ recovery: PrivateSpaceRecovery) {
-        guard let skyLight else { return }
-        Dictionary(grouping: recovery.windowIdsToRestore) { skyLight.desktopSpace(ofDisplayAt: windowCenter($0) ?? .zero) }
-            .forEach { space, windowIds in skyLight.moveWindows(windowIds, toSpace: space) }
+    @discardableResult
+    private static func restore(
+        _ journal: PrivateSpaceJournal,
+        _ recovery: PrivateSpaceRecovery,
+        env: PrivateSpaceEnvironment,
+    ) -> PrivateSpaceRecoveryResult {
+        guard let skyLight = env.skyLight() else {
+            let nonEmpty = journal.allEntries.filter { !$0.windowIds.isEmpty }
+            preservedStrandedEntries = nonEmpty
+            let strandedIds = nonEmpty.reduce(into: Set<UInt32>()) { $0.formUnion($1.windowIds) }
+            return PrivateSpaceRecoveryResult(restoredIds: [], strandedIds: strandedIds)
+        }
+        if !recovery.windowIdsToRestore.isEmpty {
+            Dictionary(grouping: recovery.windowIdsToRestore) { skyLight.desktopSpace(ofDisplayAt: env.windowCenter($0) ?? .zero) }
+                .forEach { space, windowIds in skyLight.moveWindows(windowIds, toSpace: space) }
+        }
         // Other connections can't see the private Space, so a stranded window may report no Space at all.
         // A window that no longer exists can't be brought back and doesn't count
         let userSpaceIds = skyLight.userVisibleSpaceIds()
-        let stranded = recovery.windowIdsToRestore.filter { windowCenter($0) != nil && skyLight.spaceIds(ofWindow: $0).isDisjoint(with: userSpaceIds) }
-        if let left = journal.afterRestore(stranded: stranded.toSet()) {
-            eprint("\(left.windowIds.count) windows are still in the private Space. AeroSpace retries on the next launch")
-            _ = left.write()
-            return
+        var restoredIds: Set<UInt32> = []
+        var strandedIds: Set<UInt32> = []
+        for windowId in recovery.windowIdsToRestore {
+            guard env.windowCenter(windowId) != nil else { continue }
+            if skyLight.spaceIds(ofWindow: windowId).isDisjoint(with: userSpaceIds) {
+                strandedIds.insert(windowId)
+            } else {
+                restoredIds.insert(windowId)
+            }
         }
-        if let spaceId = recovery.spaceIdToDestroy {
+        let remaining = journal.afterRestore(stranded: strandedIds)
+        let spacesStillStranded = Set(remaining?.allEntries.map(\.spaceId) ?? [])
+        for spaceId in recovery.spaceIdsToDestroy where !spacesStillStranded.contains(spaceId) {
             skyLight.destroySpace(spaceId)
         }
-        PrivateSpaceJournal.delete()
+        let journalUrl = env.journalUrl()
+        if let left = remaining {
+            eprint("\(left.allWindowIds.count) windows are still in the private Space. AeroSpace retries on the next launch")
+            _ = left.write(to: journalUrl)
+            preservedStrandedEntries = left.allEntries.filter { !$0.windowIds.isEmpty }
+        } else {
+            PrivateSpaceJournal.delete(at: journalUrl)
+            preservedStrandedEntries = []
+        }
+        return PrivateSpaceRecoveryResult(restoredIds: restoredIds, strandedIds: strandedIds)
     }
 }
 
-struct PrivateSpaceJournal: Codable, Equatable {
+struct PrivateSpaceJournal: Codable, Equatable, Sendable {
     let session: String
     let spaceId: UInt64
     var windowIds: Set<UInt32>
+    var strandedEntries: [PrivateSpaceJournalEntry]
 
-    private static var url: URL {
+    private enum CodingKeys: String, CodingKey {
+        case session
+        case spaceId
+        case windowIds
+        case strandedEntries
+    }
+
+    init(
+        session: String,
+        spaceId: UInt64,
+        windowIds: Set<UInt32>,
+        strandedEntries: [PrivateSpaceJournalEntry] = [],
+    ) {
+        self.session = session
+        self.spaceId = spaceId
+        self.windowIds = windowIds
+        self.strandedEntries = strandedEntries
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        session = try c.decode(String.self, forKey: .session)
+        spaceId = try c.decode(UInt64.self, forKey: .spaceId)
+        windowIds = try c.decode(Set<UInt32>.self, forKey: .windowIds)
+        strandedEntries = try c.decodeIfPresent([PrivateSpaceJournalEntry].self, forKey: .strandedEntries) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(session, forKey: .session)
+        try c.encode(spaceId, forKey: .spaceId)
+        try c.encode(windowIds, forKey: .windowIds)
+        if !strandedEntries.isEmpty {
+            try c.encode(strandedEntries, forKey: .strandedEntries)
+        }
+    }
+
+    static var url: URL {
         darwinUserTempDir().appending(component: "\(aeroSpaceAppId).private-space.json")
     }
 
-    static func read() -> PrivateSpaceJournal? {
+    static func read(from url: URL = PrivateSpaceJournal.url) -> PrivateSpaceJournal? {
         (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(PrivateSpaceJournal.self, from: $0) }
     }
 
-    func write() -> Bool {
+    func write(to url: URL = PrivateSpaceJournal.url) -> Bool {
         do {
-            try JSONEncoder().encode(self).write(to: PrivateSpaceJournal.url, options: .atomic)
+            try JSONEncoder().encode(self).write(to: url, options: .atomic)
             return true
         } catch {
             eprint("Can't write the private Space journal: \(error)")
@@ -119,13 +316,46 @@ struct PrivateSpaceJournal: Codable, Equatable {
         }
     }
 
-    /// The journal to keep after a restore: the windows that are still stranded, or nil once every window is back
-    func afterRestore(stranded: Set<UInt32>) -> PrivateSpaceJournal? {
-        let left = windowIds.intersection(stranded)
-        return left.isEmpty ? nil : PrivateSpaceJournal(session: session, spaceId: spaceId, windowIds: left)
+    /// All tracked `(spaceId, windowIds)` entries in this journal: primary space first,
+    /// followed by any preserved stranded spaces, deduplicated by `spaceId`.
+    var allEntries: [PrivateSpaceJournalEntry] {
+        PrivateSpaceJournal.mergeEntries(
+            [PrivateSpaceJournalEntry(spaceId: spaceId, windowIds: windowIds)] + strandedEntries,
+        )
     }
 
-    static func delete() {
+    var allWindowIds: Set<UInt32> {
+        allEntries.reduce(into: Set<UInt32>()) { $0.formUnion($1.windowIds) }
+    }
+
+    static func mergeEntries(_ entries: [PrivateSpaceJournalEntry]) -> [PrivateSpaceJournalEntry] {
+        var merged: [PrivateSpaceJournalEntry] = []
+        for entry in entries {
+            if let idx = merged.firstIndex(where: { $0.spaceId == entry.spaceId }) {
+                merged[idx].windowIds.formUnion(entry.windowIds)
+            } else {
+                merged.append(entry)
+            }
+        }
+        return merged
+    }
+
+    /// The journal to keep after a restore: the entries with windows that are still stranded, or nil once every window is back
+    func afterRestore(stranded: Set<UInt32>) -> PrivateSpaceJournal? {
+        let remaining = allEntries.compactMap { entry -> PrivateSpaceJournalEntry? in
+            let left = entry.windowIds.intersection(stranded)
+            return left.isEmpty ? nil : PrivateSpaceJournalEntry(spaceId: entry.spaceId, windowIds: left)
+        }
+        guard let first = remaining.first else { return nil }
+        return PrivateSpaceJournal(
+            session: session,
+            spaceId: first.spaceId,
+            windowIds: first.windowIds,
+            strandedEntries: Array(remaining.dropFirst()),
+        )
+    }
+
+    static func delete(at url: URL = PrivateSpaceJournal.url) {
         try? FileManager.default.removeItem(at: url)
     }
 }
@@ -133,22 +363,36 @@ struct PrivateSpaceJournal: Codable, Equatable {
 struct PrivateSpaceRecovery: Equatable {
     let windowIdsToRestore: [UInt32]
     let spaceIdToDestroy: UInt64?
+    let additionalSpaceIdsToDestroy: [UInt64]
 
-    init(windowIdsToRestore: [UInt32], spaceIdToDestroy: UInt64?) {
+    var spaceIdsToDestroy: [UInt64] {
+        (spaceIdToDestroy.map { [$0] } ?? []) + additionalSpaceIdsToDestroy
+    }
+
+    init(
+        windowIdsToRestore: [UInt32],
+        spaceIdToDestroy: UInt64?,
+        additionalSpaceIdsToDestroy: [UInt64] = [],
+    ) {
         self.windowIdsToRestore = windowIdsToRestore
         self.spaceIdToDestroy = spaceIdToDestroy
+        self.additionalSpaceIdsToDestroy = additionalSpaceIdsToDestroy
     }
 
     init(_ journal: PrivateSpaceJournal, session: String, userVisibleSpaceIds: Set<UInt64>) {
         // Window and Space ids restart with WindowServer (reboot, logout).
         // A journal from another session names someone else's windows and Spaces
         let isSameSession = journal.session == session
-        windowIdsToRestore = isSameSession ? journal.windowIds.sorted() : []
-        spaceIdToDestroy = isSameSession && !userVisibleSpaceIds.contains(journal.spaceId) ? journal.spaceId : nil
+        windowIdsToRestore = isSameSession ? journal.allWindowIds.sorted() : []
+        let destroyable: [UInt64] = isSameSession
+            ? journal.allEntries.map(\.spaceId).filter { !userVisibleSpaceIds.contains($0) }
+            : []
+        spaceIdToDestroy = destroyable.first
+        additionalSpaceIdsToDestroy = Array(destroyable.dropFirst())
     }
 }
 
-private func bootAndLoginSessionId() -> String {
+func bootAndLoginSessionId() -> String {
     var boot = [CChar](repeating: 0, count: 64)
     var size = boot.count
     _ = unsafe sysctlbyname("kern.bootsessionuuid", &boot, &size, nil, 0)
@@ -157,7 +401,7 @@ private func bootAndLoginSessionId() -> String {
 }
 
 /// Not $TMPDIR, which differs between AeroSpace launched from a shell and from Finder
-private func darwinUserTempDir() -> URL {
+func darwinUserTempDir() -> URL {
     var dir = [CChar](repeating: 0, count: Int(PATH_MAX))
     _ = unsafe confstr(_CS_DARWIN_USER_TEMP_DIR, &dir, dir.count)
     return URL(fileURLWithPath: string(dir))
@@ -176,7 +420,7 @@ private func windowCenter(_ windowId: UInt32) -> CGPoint? {
 
 @MainActor private let skyLight: SkyLight? = SkyLight()
 
-@safe private struct SkyLight {
+@MainActor @safe private struct SkyLight: PrivateSpaceSkyLight {
     private typealias InitWithOptions = @convention(c) (AnyObject, Selector, UInt32, AnyObject?) -> Unmanaged<AnyObject>?
     private typealias InitWithSpaceId = @convention(c) (AnyObject, Selector, UInt64) -> Unmanaged<AnyObject>?
     private typealias InitWithSpaceIdWindowsOptions =

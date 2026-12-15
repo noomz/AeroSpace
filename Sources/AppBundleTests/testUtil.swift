@@ -55,10 +55,25 @@ func setUpWorkspacesForTests() {
     config.modes = [mainModeId: Mode(bindings: [:])]
     config.persistentWorkspaces = []
 
+    unsafe testMonitorInfos = nil
+    gcMonitors()
+    SessionRestore.resetStateForTests()
+    SnapshotCheckpointer.shared.resetForTests()
+    lastRefreshHadTimedOutApps = false
+    initializeScreenLockState(isLocked: false)
+    resetClosedWindowsCache()
+    resetWindowEventsForTests()
+
     for workspace in Workspace.all {
         for child in workspace.children {
             child.unbindFromParent()
         }
+    }
+    for child in macosMinimizedWindowsContainer.children {
+        child.unbindFromParent()
+    }
+    for child in macosPopupWindowsContainer.children {
+        child.unbindFromParent()
     }
     check(Workspace.get(byName: "setUpWorkspacesForTests").focusWorkspace())
     Workspace.garbageCollectUnusedWorkspaces()
