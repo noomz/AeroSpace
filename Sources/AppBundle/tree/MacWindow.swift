@@ -51,7 +51,9 @@ final class MacWindow: Window {
 
         try await withRulesPending(window) {
             try await debugWindowsIfRecording(window, .cancellable)
-            if try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) {
+            if try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window),
+               !SessionRestore.isMatchedWindow(window)
+            {
                 await runOnWindowDetected(ifConventional: window)
             }
         }
@@ -263,6 +265,16 @@ final class MacWindow: Window {
     /// The window server's id. PrivateSpace needs it: SkyLight and the crash journal know only native ids
     var nativeWindowId: UInt32? { macApp.nativeWindowId(of: windowId) }
 
+    override var savedWindowKey: SavedWindowKey? {
+        nativeWindowId.map { SavedWindowKey(nativeWindowId: $0, pid: app.pid, appBundleId: app.rawAppBundleId) }
+    }
+
+    @MainActor
+    override func applyRestoredParkedPosition(proportional: Point) {
+        prevUnhiddenProportionalPositionInsideWorkspaceRect = proportional
+        isParkedInCorner = true
+    }
+
     var canHideInPrivateSpace: Bool {
         guard let parent else { return false }
         return switch getChildParentRelation(child: self, parent: parent) {
@@ -338,6 +350,12 @@ private func unbindAndGetBindingDataForNewWindow(_ windowId: OpaqueWindowId, _ m
             case .window: unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
         }
     }
+}
+
+@MainActor
+func bindNewTilingWindowSynchronously(_ workspace: Workspace, window: Window) {
+    let data = unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
+    window.bind(to: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
 }
 
 // The function is private because it's unsafe. It leaves the window in unbound state

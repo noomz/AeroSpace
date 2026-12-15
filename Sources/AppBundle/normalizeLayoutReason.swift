@@ -15,7 +15,9 @@ import Common
         let windowLevel = try await popup.getWindowLevel(.cancellable)
         if try await popup.isWindowHeuristic(windowLevel, .cancellable) == .succ(true) {
             try await withRulesPending(popup) {
-                if case .succ = try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable) {
+                if case .succ = try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable),
+                   !SessionRestore.isMatchedWindow(popup)
+                {
                     await runOnWindowDetected(ifConventional: popup)
                 }
             }
@@ -30,7 +32,7 @@ import Common
         let isMacosFullscreen = state == .nativeFullscreen
         let isMacosMinimized = state == .nativeMinimized
         let isMacosWindowOfHiddenApp = !isMacosFullscreen && !isMacosMinimized &&
-            !config.automaticallyUnhideMacosHiddenApps && window.macAppUnsafe.nsApp.isHidden
+            !config.automaticallyUnhideMacosHiddenApps && (window as? MacWindow)?.macApp.nsApp.isHidden == true
         switch window.layoutReason {
             case .standard:
                 guard let parent = window.windowParentCases else { continue }
@@ -41,6 +43,7 @@ import Common
                         window.bind(to: workspace.macOsNativeFullscreenWindowsContainer, adaptiveWeight: WEIGHT_DOESNT_MATTER, index: INDEX_BIND_LAST)
                     case isMacosMinimized:
                         if window.isFloating { try await window.asMacWindow().saveFloatingPositionIfNeeded() }
+                        window.minimizedFromWorkspaceName = workspace.name
                         window.layoutReason = .macos(prevParentKind: parent.kind)
                         window.bind(to: macosMinimizedWindowsContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
                     case isMacosWindowOfHiddenApp:
@@ -51,7 +54,9 @@ import Common
                 }
             case .macos(let prevParentKind):
                 if !isMacosFullscreen && !isMacosMinimized && !isMacosWindowOfHiddenApp {
-                    try await exitMacOsNativeUnconventionalState(window: window, prevParentKind: prevParentKind, workspace: workspace, .cancellable)
+                    let targetWorkspace = window.minimizedFromWorkspaceName.map { Workspace.get(byName: $0) } ?? workspace
+                    window.minimizedFromWorkspaceName = nil
+                    try await exitMacOsNativeUnconventionalState(window: window, prevParentKind: prevParentKind, workspace: targetWorkspace, .cancellable)
                 }
         }
     }

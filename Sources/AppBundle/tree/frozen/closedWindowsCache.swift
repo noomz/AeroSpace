@@ -87,6 +87,22 @@ struct FrozenWorkspace: Sendable {
     lastScreenUnlock = now
 }
 
+/// Checks macOS session dictionary at cold start so `screenIsLocked` is accurate even if
+/// AeroSpace launches while the screen is already locked (V71, C37).
+func readInitialScreenLockedState(
+    sessionDictProvider: () -> [String: Any]? = { CGSessionCopyCurrentDictionary() as? [String: Any] },
+) -> Bool {
+    (sessionDictProvider()?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true
+}
+
+@MainActor func initializeScreenLockState(isLocked: Bool) {
+    if isLocked {
+        onScreenLocked()
+    } else {
+        isScreenLocked = false
+    }
+}
+
 /// The longest a workspace waits for its windows after an unlock. See: isWaitingForWindowsToReturn
 let windowsReturnHoldCap: Duration = .seconds(5)
 

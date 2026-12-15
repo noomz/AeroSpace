@@ -15,31 +15,88 @@ import Foundation
             await toggleReleaseServerIfDebug(.off)
         }
 
-        PrivateSpace.recoverFromJournal()
-        await bootstrapConfig_nonCancellable()
-        _ = await reloadConfig_nonCancellable()
-        unsafe _experimentalNativeTabs = config.experimentalNativeTabs
-
-        startUnixSocketServer()
-        GlobalObserver.initObserver()
-        Workspace.garbageCollectUnusedWorkspaces() // init workspaces
-        for monitor in Monitor.all {
-            _ = monitor.getWorkspacesContainerOrCreate().children.filterIsInstance(of: Workspace.self)
-                .min()?
-                .focusWorkspace()
-        }
-        await runHeavyCompleteRefreshSession(
-            .startup,
-            // It's important for the first initialization to be non cancellable
-            // to make sure that isStartup propagates to all places
-            assumeCancellable: false,
-            layoutWorkspaces: false,
+        try await runStartupLifecycle(
+            checkInitialLock: { readInitialScreenLockedState() },
+            recoverPrivateSpace: { _ = PrivateSpace.recoverFromJournal() },
+            loadConfig: {
+                await bootstrapConfig_nonCancellable()
+                _ = await reloadConfig_nonCancellable()
+                unsafe _experimentalNativeTabs = config.experimentalNativeTabs
+            },
+            prepareSnapshot: { _ = SessionRestore.prepareFromDisk() },
+            initObservers: { GlobalObserver.initObserver() },
+            initWorkspaces: {
+                Workspace.garbageCollectUnusedWorkspaces() // init workspaces
+                for monitor in Monitor.all {
+                    _ = monitor.getWorkspacesContainerOrCreate().children.filterIsInstance(of: Workspace.self)
+                        .min()?
+                        .focusWorkspace()
+                }
+            },
+            runRegistrationAndRestore: {
+                await runHeavyCompleteRefreshSession(
+                    .startup,
+                    // It's important for the first initialization to be non cancellable
+                    // to make sure that isStartup propagates to all places
+                    assumeCancellable: false,
+                    layoutWorkspaces: false,
+                )
+            },
+            runInitialLayout: { restored in
+                try await runLightSession(.startup, .forceRun) {
+                    if !restored {
+                        smartLayoutAtStartup()
+                    }
+                }
+                if restored, !screenIsLocked {
+                    globalFocus.windowOrNil?.nativeFocus()
+                }
+            },
+            startSocketServer: { startUnixSocketServer() },
+            runAfterStartupCommand: {
+                if case .empty = config.afterStartupCommand { return }
+                try await runLightSession(.startup, .forceRun) {
+                    _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin)
+                }
+            },
         )
-        try await runLightSession(.startup, .forceRun) {
-            smartLayoutAtStartup()
-            _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin)
-        }
     }
+}
+
+/// Ordered V71 startup lifecycle (1)–(10). Factored for unit testing of the readiness barrier and step order.
+@MainActor func runStartupLifecycle(
+    checkInitialLock: () -> Bool,
+    recoverPrivateSpace: () -> (),
+    loadConfig: () async -> (),
+    prepareSnapshot: () -> (),
+    initObservers: () -> (),
+    initWorkspaces: () -> (),
+    runRegistrationAndRestore: () async -> (),
+    runInitialLayout: (_ restored: Bool) async throws -> (),
+    startSocketServer: () -> (),
+    runAfterStartupCommand: () async throws -> (),
+) async throws {
+    SessionRestore.beginLoading()
+    // (1) Check initial lock state (CGSSessionScreenIsLocked)
+    initializeScreenLockState(isLocked: checkInitialLock())
+    // (2) Recover private Space journal before getOrCreate() can run
+    recoverPrivateSpace()
+    // Load config and latch experimentalNativeTabs
+    await loadConfig()
+    // (3) Load & validate SessionSnapshot into pre-registration index
+    prepareSnapshot()
+    // (4)-(6) Observers + non-cancellable startup registration + synchronous restore + normalize + silent event seed
+    initObservers()
+    initWorkspaces()
+    await runRegistrationAndRestore()
+    // (7) Initial workspace layout (skipping smartLayoutAtStartup() when restored)
+    try await runInitialLayout(SessionRestore.didRestoreAtStartup)
+    // (8) Latch immutable StartupSessionInfo and open the readiness barrier
+    SessionRestore.finishStartup()
+    // (9) Start Unix socket server only after startupPhase == .ready
+    startSocketServer()
+    // (10) Run after-startup-command
+    try await runAfterStartupCommand()
 }
 
 @MainActor private func bootstrapConfig_nonCancellable() async {
@@ -54,7 +111,7 @@ import Foundation
 }
 
 @MainActor
-private func smartLayoutAtStartup() {
+func smartLayoutAtStartup() {
     let workspace = globalFocus.workspace
     let root = workspace.rootTilingContainer
     switch root.children.count <= 3 {

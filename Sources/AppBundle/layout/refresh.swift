@@ -9,7 +9,7 @@ func scheduleCancellableCompleteRefreshSession(
     _ event: RefreshSessionEvent,
     optimisticallyPreLayoutWorkspaces: Bool = false,
 ) {
-    if screenSleepWakeInProgress { return }
+    if startupPhase != .ready || screenSleepWakeInProgress { return }
     activeRefreshTask?.cancel()
     let prev = activeRefreshTask
     activeRefreshTask = Task.startUnstructured { @MainActor in
@@ -50,6 +50,10 @@ func runHeavyCompleteRefreshSession(
 
             await refreshModel_nonCancellable()
             try await refresh()
+            if event.isStartup {
+                gcMonitors()
+                SessionRestore.applyPendingRestoreIfNeeded()
+            }
             // After registration. On-window-detected rules run inside it, so a held workspace is projected by the settle refresh
             projectWorkspaceTemplates()
             gcMonitors()
@@ -162,7 +166,7 @@ private func refresh() async throws {
 func refreshObs(_: AXObserver, _: AXUIElement, notif: CFString, _: UnsafeMutableRawPointer?) {
     let notif = notif as String
     Task.startUnstructured { @MainActor in
-        if !TrayMenuModel.shared.isEnabled { return }
+        if startupPhase != .ready || !TrayMenuModel.shared.isEnabled { return }
         scheduleCancellableCompleteRefreshSession(.ax(notif))
     }
 }
@@ -173,6 +177,7 @@ enum OptimalHideCorner {
 
 @MainActor
 private func layoutWorkspaces() async throws {
+    if startupPhase == .loading || (startupPhase == .restoring && !isStartup) { return }
     if screenSleepWakeInProgress { return }
     // Before anything is drawn, so no layout shows an arriving or departing window outside its template slot.
     // Before the exclusive tiling judgment too, so it judges the template tree
