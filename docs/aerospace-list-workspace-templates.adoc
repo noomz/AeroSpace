@@ -35,7 +35,8 @@ include::./util/conditional-options-header.adoc[]
 -h, --help:: Print help
 
 --json::
-Print one line of JSON with `server-instance` (the running server, for the `set-workspace-template` payload)
+Print one line of JSON with `server-instance` (the running server, for the `set-workspace-template` payload),
+`session` (startup provenance: `restored`, `source-instance`, `checkpoint-generation`, `window-ids-stable`, `restored-window-ids`, and `unmatched-window-ids`),
 and `workspaces`: `workspace`, `generation`, `monitor`, `root` (`null` after a clear), and `last-result`.
 
 // end::body[]

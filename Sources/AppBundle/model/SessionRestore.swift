@@ -407,6 +407,19 @@ enum SessionRestore {
         return info
     }
 
+    /// Returns the immutable startup provenance once latched, or an un-restored fallback
+    /// backed by startup-latched `experimentalNativeTabs` in unit tests that skip `initAppBundle()`.
+    static var probeSessionInfo: StartupSessionInfo {
+        latchedSessionInfo ?? StartupSessionInfo(
+            restored: false,
+            sourceInstance: nil,
+            checkpointGeneration: nil,
+            windowIdsStable: !experimentalNativeTabs,
+            restoredWindowIds: [],
+            unmatchedWindowIds: [],
+        )
+    }
+
     static func takePendingTemplateAdoption(for workspaceName: String) -> SavedTemplateAdoption? {
         pendingTemplateAdoptions.removeValue(forKey: workspaceName)
     }
