@@ -46,6 +46,8 @@ final class PrivateSpace {
     @MainActor private static var isUnsupported = false
     @MainActor static private(set) var lastRecoveryResult: PrivateSpaceRecoveryResult = .empty
     @MainActor static private(set) var preservedStrandedEntries: [PrivateSpaceJournalEntry] = []
+    /// The environment that judged recovery, so V83 re-checks stranded windows against the same window server
+    @MainActor private static var recoveryEnv: PrivateSpaceEnvironment? = nil
 
     /// True while `recoverFromJournal()` left windows stranded in a previous private Space (C37).
     @MainActor static var hasStrandedRecoveryWindows: Bool {
@@ -65,6 +67,7 @@ final class PrivateSpace {
         isUnsupported = false
         lastRecoveryResult = .empty
         preservedStrandedEntries = []
+        recoveryEnv = nil
     }
 
     static func getOrCreate(env: PrivateSpaceEnvironment = .live) -> PrivateSpace? {
@@ -168,8 +171,46 @@ final class PrivateSpace {
         PrivateSpace.current = nil
     }
 
+    /// V83: re-checks the windows recovery left stranded, so one false positive can't block checkpoints for the
+    /// whole server lifetime. A window stops counting once it is gone, bound in the tree, held by the current
+    /// private Space, or back in a user-visible Space. Returns whether any window is still stranded (C37 gate)
+    @discardableResult
+    static func reevaluateStrandedRecovery(
+        boundWindowIds: @autoclosure () -> Set<UInt32>,
+        env explicitEnv: PrivateSpaceEnvironment? = nil,
+    ) -> Bool {
+        guard hasStrandedRecoveryWindows else { return false }
+        let env = explicitEnv ?? recoveryEnv ?? .live
+        let candidates = preservedStrandedEntries.reduce(into: lastRecoveryResult.strandedIds) { $0.formUnion($1.windowIds) }
+        let bound = boundWindowIds()
+        let held = current?.journal.windowIds ?? []
+        let skyLight = env.skyLight()
+        let userSpaceIds = skyLight?.userVisibleSpaceIds() ?? []
+        let stillStranded = candidates.filter { id in
+            guard env.windowCenter(id) != nil, !bound.contains(id), !held.contains(id) else { return false }
+            guard let skyLight, !userSpaceIds.isEmpty else { return true }
+            return skyLight.spaceIds(ofWindow: id).isDisjoint(with: userSpaceIds)
+        }
+        if stillStranded == candidates { return true }
+        preservedStrandedEntries = preservedStrandedEntries.keepingOnly(stillStranded)
+        lastRecoveryResult = PrivateSpaceRecoveryResult(
+            restoredIds: lastRecoveryResult.restoredIds.union(candidates.subtracting(stillStranded)),
+            strandedIds: lastRecoveryResult.strandedIds.intersection(stillStranded),
+        )
+        current?.keepStrandedEntries(only: stillStranded)
+        return hasStrandedRecoveryWindows
+    }
+
+    private func keepStrandedEntries(only ids: Set<UInt32>) {
+        var updated = journal
+        updated.strandedEntries = updated.strandedEntries.keepingOnly(ids)
+        guard updated != journal, updated.write(to: env.journalUrl()) else { return }
+        journal = updated
+    }
+
     @discardableResult
     static func recoverFromJournal(env: PrivateSpaceEnvironment = .live) -> PrivateSpaceRecoveryResult {
+        recoveryEnv = env
         let journalUrl = env.journalUrl()
         guard let journal = PrivateSpaceJournal.read(from: journalUrl) else {
             preservedStrandedEntries = []
@@ -252,6 +293,13 @@ final class PrivateSpace {
             preservedStrandedEntries = []
         }
         return PrivateSpaceRecoveryResult(restoredIds: restoredIds, strandedIds: strandedIds)
+    }
+}
+
+extension [PrivateSpaceJournalEntry] {
+    fileprivate func keepingOnly(_ ids: Set<UInt32>) -> [PrivateSpaceJournalEntry] {
+        map { PrivateSpaceJournalEntry(spaceId: $0.spaceId, windowIds: $0.windowIds.intersection(ids)) }
+            .filter { !$0.windowIds.isEmpty }
     }
 }
 

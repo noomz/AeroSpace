@@ -374,4 +374,68 @@ struct PrivateSpaceRecoveryTest {
             PrivateSpaceJournal(session: "boot-1/login-1", spaceId: 77, windowIds: [10, 20], strandedEntries: []),
         )
     }
+
+    // MARK: - V83 (B16): stranded gate is re-evaluated, never latched
+
+    private func strandAfterRecovery(_ sky: MockSkyLight, ids: Set<UInt32>, url: URL, centers: [UInt32: CGPoint]) -> PrivateSpaceEnvironment {
+        let journal = PrivateSpaceJournal(session: "boot-1/login-1", spaceId: 50, windowIds: ids)
+        assertEquals(journal.write(to: url), true)
+        sky.stubbornWindowIds = ids
+        let env = makeEnv(skyLight: sky, existingCenters: centers, journalUrl: url)
+        let result = PrivateSpace.recoverFromJournal(env: env)
+        assertEquals(result.strandedIds, ids)
+        assertEquals(PrivateSpace.hasStrandedRecoveryWindows, true)
+        return env
+    }
+
+    @Test func testV83_strandedIdsHeldByCurrentPrivateSpaceClearGateAndJournal() {
+        withTempJournalUrl { url in
+            let sky = MockSkyLight()
+            let centers: [UInt32: CGPoint] = [10: CGPoint(x: 1, y: 1), 20: CGPoint(x: 2, y: 2)]
+            let env = strandAfterRecovery(sky, ids: [10, 20], url: url, centers: centers)
+            sky.nextSpaceIds = [60]
+            let current = PrivateSpace.getOrCreate(env: env)
+            assertEquals(current != nil, true)
+            assertEquals(current?.stashWindowIds([10, 20]), true)
+
+            assertEquals(PrivateSpace.reevaluateStrandedRecovery(boundWindowIds: [], env: env), false)
+            assertEquals(PrivateSpace.hasStrandedRecoveryWindows, false)
+            let onDisk = PrivateSpaceJournal.read(from: url)
+            assertEquals(onDisk?.spaceId, 60)
+            assertEquals(onDisk?.windowIds, [10, 20])
+            assertEquals(onDisk?.strandedEntries, [])
+        }
+    }
+
+    @Test func testV83_boundClosedOrUserVisibleIdsClearGate() {
+        withTempJournalUrl { url in
+            let sky = MockSkyLight()
+            let centers: [UInt32: CGPoint] = [10: CGPoint(x: 1, y: 1), 20: CGPoint(x: 2, y: 2), 30: CGPoint(x: 3, y: 3)]
+            _ = strandAfterRecovery(sky, ids: [10, 20, 30], url: url, centers: centers)
+            sky.windowSpacesAfterMove[30] = [1] // back in a user-visible Space
+            // window 20 closed since recovery; window 10 is bound in the live tree
+            let later = makeEnv(skyLight: sky, existingCenters: [10: centers[10]!, 30: centers[30]!], journalUrl: url)
+
+            assertEquals(PrivateSpace.reevaluateStrandedRecovery(boundWindowIds: [10], env: later), false)
+            assertEquals(PrivateSpace.hasStrandedRecoveryWindows, false)
+            assertEquals(PrivateSpace.lastRecoveryResult.strandedIds, [])
+        }
+    }
+
+    @Test func testV83_genuinelyStrandedIdKeepsGateUntilItReturns() {
+        withTempJournalUrl { url in
+            let sky = MockSkyLight()
+            let centers: [UInt32: CGPoint] = [10: CGPoint(x: 1, y: 1), 20: CGPoint(x: 2, y: 2)]
+            let env = strandAfterRecovery(sky, ids: [10, 20], url: url, centers: centers)
+            sky.windowSpacesAfterMove[20] = [2]
+
+            assertEquals(PrivateSpace.reevaluateStrandedRecovery(boundWindowIds: [], env: env), true)
+            assertEquals(PrivateSpace.lastRecoveryResult.strandedIds, [10])
+            assertEquals(PrivateSpace.preservedStrandedEntries.flatMap(\.windowIds), [10])
+
+            sky.windowSpacesAfterMove[10] = [1]
+            assertEquals(PrivateSpace.reevaluateStrandedRecovery(boundWindowIds: [], env: env), false)
+            assertEquals(PrivateSpace.hasStrandedRecoveryWindows, false)
+        }
+    }
 }

@@ -26,7 +26,9 @@ struct SnapshotCheckpointGates {
         isStartupReady: { startupPhase == .ready },
         isScreenLocked: { screenIsLocked },
         hasWorkspaceWaitingForWindowsToReturn: { Workspace.all.contains(where: { isWaitingForWindowsToReturn($0) }) },
-        hasStrandedPrivateSpaceWindows: { PrivateSpace.hasStrandedRecoveryWindows },
+        hasStrandedPrivateSpaceWindows: {
+            PrivateSpace.reevaluateStrandedRecovery(boundWindowIds: Set(MacWindow.allWindowsMap.values.compactMap(\.nativeWindowId)))
+        },
         hasPendingWindowRules: { hasAnyPendingRules },
         hasTimedOutAppsInRefresh: { lastRefreshHadTimedOutApps },
     )
