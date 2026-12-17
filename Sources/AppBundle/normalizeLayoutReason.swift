@@ -13,9 +13,9 @@ import Common
     for node in macosPopupWindowsContainer.children {
         let popup = (node as! MacWindow)
         let windowLevel = try await popup.getWindowLevel(.cancellable)
-        if try await popup.isWindowHeuristic(windowLevel, .cancellable) == .succ(true) {
+        if try await popup.isWindowHeuristic(windowLevel, .cancellable) == .res(true) {
             try await withRulesPending(popup) {
-                if case .succ = try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable),
+                if case .res = try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable),
                    !SessionRestore.isMatchedWindow(popup)
                 {
                     await runOnWindowDetected(ifConventional: popup)
@@ -91,7 +91,7 @@ import Common
     _ cm: CancellationMode,
 ) async throws {
     window.layoutReason = .standard
-    var relayoutResult: ResOrTimeout<Void> = .succ(())
+    var relayoutResult: ResOrTimeout<Void> = .res(())
     switch prevParentKind {
         case .floatingWindowsContainer:
             window.bindAsFloatingWindow(to: workspace)
