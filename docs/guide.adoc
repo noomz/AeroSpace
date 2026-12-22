@@ -466,13 +466,31 @@ Native macOS Spaces have a lot of problems
 
 Since Spaces are so hard to deal with, AeroSpace reimplements Spaces and calls them "Workspaces".
 By default, AeroSpace hides windows on inactive workspaces in a private macOS Space.
-Set `hide-windows-in-private-space = false` to hide them in a bottom corner of the screen instead.
 When you switch back with the xref:commands.adoc#workspace[workspace] command or `cmd + tab`, AeroSpace brings the windows back.
 
-macOS 27.3 rejects requests to create a private Space, so AeroSpace uses screen corners regardless of this setting.
-When this happens with the setting enabled, the AeroSpace menu shows "Private Space unavailable. Using screen corners."
+macOS 27.3 rejects requests to create a private Space.
+AeroSpace then hides windows in a bottom corner, where they can spill onto a neighboring monitor.
+To keep those windows off your monitors, add this top-level setting to your config and run `aerospace reload-config`.
 
-When you quit the AeroSpace or when the AeroSpace detects that it's about to crash, AeroSpace will place all windows back to the visible area of the screen.
+[source,toml]
+----
+hide-windows-in-virtual-display = true
+----
+
+AeroSpace still tries a private Space first.
+Set `hide-windows-in-private-space = false` to skip that step.
+If neither method is enabled or available, AeroSpace uses screen corners.
+The AeroSpace menu indicates when a fallback is in use.
+
+The virtual display is experimental and off by default.
+AeroSpace places it at the right edge of your desktop and excludes it from `aerospace list-monitors` and workspace assignments.
+macOS and other apps can see this display and the windows on it.
+Check which display you select when sharing your screen.
+Save your display arrangement before enabling this option. macOS can discard temporary arrangements when a display disconnects.
+
+When you quit, AeroSpace removes its virtual display and restores parked windows.
+If AeroSpace crashes, macOS removes the display and moves its windows back to your desktop.
+Their positions can change.
 
 AeroSpace shows the name of currently active workspace in its tray icon (top right corner), to give users a visual feedback on what workspace is currently active.
 
