@@ -177,8 +177,37 @@ func refreshObs(_: AXObserver, _: AXUIElement, notif: CFString, _: UnsafeMutable
     }
 }
 
-enum OptimalHideCorner {
-    case bottomLeftCorner, bottomRightCorner
+struct CornerHiding {
+    let visibleRect: Rect
+    let otherMonitorRects: [Rect]
+    let inset: CGFloat
+
+    var needsWindowSize: Bool {
+        let xOff = visibleRect.width * 0.1
+        let yOff = visibleRect.height * 0.1
+        // brc = bottomRightCorner
+        let brc1 = visibleRect.bottomRightCorner + Point(x: 2, y: -yOff)
+        let brc2 = visibleRect.bottomRightCorner + Point(x: -xOff, y: 2)
+        let brc3 = visibleRect.bottomRightCorner + Point(x: 2, y: 2)
+
+        // blc = bottomLeftCorner
+        let blc1 = visibleRect.bottomLeftCorner + Point(x: -2, y: -yOff)
+        let blc2 = visibleRect.bottomLeftCorner + Point(x: xOff, y: 2)
+        let blc3 = visibleRect.bottomLeftCorner + Point(x: -2, y: 2)
+
+        func contains(_ rect: Rect, _ point: Point) -> Int { rect.contains(point) ? 1 : 0 }
+        let important = 10
+
+        return otherMonitorRects.sumOfInt { contains($0, blc1) + contains($0, blc2) + important * contains($0, blc3) } <
+            otherMonitorRects.sumOfInt { contains($0, brc1) + contains($0, brc2) + important * contains($0, brc3) }
+    }
+
+    func position(for size: CGSize?) -> Point {
+        if needsWindowSize, let size {
+            return visibleRect.bottomLeftCorner + Point(x: inset - size.width, y: -inset)
+        }
+        return visibleRect.bottomRightCorner - Point(x: inset, y: inset)
+    }
 }
 
 @MainActor
@@ -197,30 +226,7 @@ private func layoutWorkspaces() async throws {
         return
     }
     let monitors = globalUnsortedMonitorInfos
-    var monitorToOptimalHideCorner: [Point: OptimalHideCorner] = [:]
-    for monitor in monitors {
-        let xOff = monitor.width * 0.1
-        let yOff = monitor.height * 0.1
-        // brc = bottomRightCorner
-        let brc1 = monitor.rect.bottomRightCorner + Point(x: 2, y: -yOff)
-        let brc2 = monitor.rect.bottomRightCorner + Point(x: -xOff, y: 2)
-        let brc3 = monitor.rect.bottomRightCorner + Point(x: 2, y: 2)
-
-        // blc = bottomLeftCorner
-        let blc1 = monitor.rect.bottomLeftCorner + Point(x: -2, y: -yOff)
-        let blc2 = monitor.rect.bottomLeftCorner + Point(x: xOff, y: 2)
-        let blc3 = monitor.rect.bottomLeftCorner + Point(x: -2, y: 2)
-
-        func contains(_ monitor: MonitorInfo, _ point: Point) -> Int { monitor.rect.contains(point) ? 1 : 0 }
-        let important = 10
-
-        let corner: OptimalHideCorner =
-            monitors.sumOfInt { contains($0, blc1) + contains($0, blc2) + important * contains($0, blc3) } <
-            monitors.sumOfInt { contains($0, brc1) + contains($0, brc2) + important * contains($0, brc3) }
-            ? .bottomLeftCorner
-            : .bottomRightCorner
-        monitorToOptimalHideCorner[monitor.rect.topLeftCorner] = corner
-    }
+    let monitorRects = monitors.map(\.rect)
 
     // to reduce flicker, first unhide visible workspaces, then hide invisible ones
     for monitor in monitors {
@@ -235,6 +241,7 @@ private func layoutWorkspaces() async throws {
         // hotfix: A concurrent refresh session may garbage collect the workspace while this loop is suspended
         // todo: drop this hotfix after we linearize all sessions
         guard let monitor = workspace.nodeMonitorInfo else { continue }
+        let otherMonitorRects = monitorRects.filter { $0 != monitor.rect }
         // Skip windows in special macOS states - they're already invisible/handled by macOS
         // and their position was already saved when entering the macOS state
         let windows = (workspace.allLeafWindowsRecursive as! [MacWindow]).filter { // todo as!
@@ -249,9 +256,8 @@ private func layoutWorkspaces() async throws {
         try await unhide(hiddenByOtherMethod, monitor: monitor)
         let toHide = toStash.filter { !$0.isHidden }
         let stashed = privateSpace?.stash(toHide, monitorRect: monitor.rect) ?? true
-        let corner = monitorToOptimalHideCorner[monitor.rect.topLeftCorner] ?? .bottomRightCorner
         for window in stashed ? toCorner : toCorner + toHide {
-            try await window.hideInCorner(corner)
+            try await window.hideInCorner(otherMonitorRects: otherMonitorRects)
         }
     }
 }

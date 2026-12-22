@@ -195,27 +195,21 @@ final class MacWindow: Window {
 
     // todo it's part of the window layout and should be moved to layoutRecursive.swift
     @MainActor
-    func hideInCorner(_ corner: OptimalHideCorner) async throws {
+    func hideInCorner(otherMonitorRects: [Rect]) async throws {
         guard !screenSleepWakeInProgress else { return }
         guard let nodeMonitorInfo else { return }
         // Don't move a floating window to a hide corner unless we know how to restore it.
         guard try await saveFloatingPositionIfNeeded() else { return }
         guard !screenSleepWakeInProgress else { return }
-        let p: Point
-        switch corner {
-            case .bottomLeftCorner:
-                guard let s = try await getAxSize(.cancellable) else { fallthrough }
-                // Zoom will jump off if you do one pixel offset https://github.com/nikitabobko/AeroSpace/issues/527
-                // todo this ad hoc won't be necessary once I implement optimization suggested by Zalim
-                let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: -1)
-                p = nodeMonitorInfo.visibleRect.bottomLeftCorner + onePixelOffset + Point(x: -s.width, y: 0)
-            case .bottomRightCorner:
-                // Zoom will jump off if you do one pixel offset https://github.com/nikitabobko/AeroSpace/issues/527
-                // todo this ad hoc won't be necessary once I implement optimization suggested by Zalim
-                let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: 1)
-                p = nodeMonitorInfo.visibleRect.bottomRightCorner - onePixelOffset
-        }
-        setAxFrame(p, nil)
+        // Zoom jumps away if we leave a one-point strip. https://github.com/nikitabobko/AeroSpace/issues/527
+        let hiding = CornerHiding(
+            visibleRect: nodeMonitorInfo.visibleRect,
+            otherMonitorRects: otherMonitorRects,
+            inset: macApp.appId == .zoom ? 0 : 1,
+        )
+        let size = hiding.needsWindowSize ? try await getAxSize(.cancellable) : nil
+        guard !screenSleepWakeInProgress else { return }
+        setAxFrame(hiding.position(for: size), nil)
         isParkedInCorner = true
     }
 
