@@ -13,12 +13,26 @@ public final class TrayMenuModel: ObservableObject {
     @Published var workspaces: [WorkspaceViewModel] = []
     @Published var experimentalUISettings: ExperimentalUISettings = ExperimentalUISettings()
     @Published var sponsorshipMessage: String = sponsorshipPrompts.randomElement().orDie()
-    @Published var isUsingCornerFallback = false
+    @Published var hidingMethod: HidingMethod = .disabled
     @Published var lastReloadConfigContainedWarnings: Bool = false
     @Published var axPermissionStatus: AxPermissionStatus = .waitingWithPrompt {
         didSet { axPermissionStatusPoll?.cancel() }
     }
     var axPermissionStatusPoll: Task<Void, Never>? = nil
+}
+
+enum HidingMethod: Equatable {
+    case disabled
+    case privateSpace
+    case virtualDisplay
+    case corner
+
+    static func select(privateSpaceAvailable: Bool, virtualDisplayAvailable: Bool, requested: Bool) -> HidingMethod {
+        if !requested { return .disabled }
+        if privateSpaceAvailable { return .privateSpace }
+        if virtualDisplayAvailable { return .virtualDisplay }
+        return .corner
+    }
 }
 
 enum AxPermissionStatus: Equatable {

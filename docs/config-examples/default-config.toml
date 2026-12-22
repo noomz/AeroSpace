@@ -17,10 +17,13 @@ start-at-login = false
 # After setting this to true, reload once manually to start the auto-reloading
 auto-reload-config = false
 
-# Hide the windows of invisible workspaces in a private macOS Space instead of the screen corner.
-# macOS 27.3 blocks private Space creation. AeroSpace uses screen corners on that version
-# regardless of this setting. Leave a bottom corner of each display clear.
+# Try to hide inactive workspaces in a private macOS Space. macOS 27.3 rejects this request.
 hide-windows-in-private-space = true
+
+# Create an extra virtual display to hide windows if the private Space is disabled or unavailable.
+# The display can appear in macOS display settings and other apps.
+# If creation fails or the display disappears, AeroSpace uses screen corners.
+hide-windows-in-virtual-display = false
 
 # Normalizations. See: https://nikitabobko.github.io/AeroSpace/guide#normalization
 enable-normalization-flatten-containers = true

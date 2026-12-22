@@ -36,12 +36,12 @@ enum TerminationAxDispatch {
             defer { future.complete(result) }
             result = work(job)
         }
-        return future.blockingGet(timeout: timeout) ?? nil
+        return future.blockingGet(timeout: timeout).flatMap { $0 }
     }
 }
 
 /// Computes the position-only (`size: nil`) restore point onto `monitorVisibleRect`
-/// for a window genuinely parked in a hide corner, preserving `monitorVisibleRect.topLeftCorner`.
+/// for a parked window, preserving `monitorVisibleRect.topLeftCorner`.
 func terminationRestorePosition(
     savedProportionalPosition: Point?,
     monitorRect: Rect,
@@ -68,7 +68,7 @@ func terminationRestorePosition(
 
 struct TerminationWindowCandidate {
     let windowId: OpaqueWindowId
-    let isParkedInCorner: Bool
+    let isParked: Bool
     let isSticky: Bool
     let layoutReason: LayoutReason
     let savedProportionalPosition: Point?
@@ -92,6 +92,7 @@ final class TerminationCoordinator: TerminationHandler {
     var flushSnapshotSync: () -> ()
 
     private let shutdownBudget: DispatchTimeInterval
+    private let releaseVirtualDisplay: () -> Rect?
     private let restorePrivateSpace: () -> ()
     private let windowsProvider: () -> [TerminationWindowCandidate]
     private let fallbackMonitor: () -> MonitorInfo
@@ -105,6 +106,11 @@ final class TerminationCoordinator: TerminationHandler {
     init(
         shutdownBudget: DispatchTimeInterval = TerminationCoordinator.defaultShutdownBudget,
         flushSnapshotSync: @escaping @MainActor () -> () = {},
+        releaseVirtualDisplay: @escaping @MainActor () -> Rect? = {
+            let rect = VirtualDisplay.parkingRect()
+            VirtualDisplay.stop()
+            return rect
+        },
         restorePrivateSpace: @escaping @MainActor () -> () = { PrivateSpace.current?.restoreWindowsAndDestroy() },
         windowsProvider: @escaping @MainActor () -> [TerminationWindowCandidate] = TerminationCoordinator.liveWindowsProvider,
         fallbackMonitor: @escaping @MainActor () -> MonitorInfo = { mainMonitorInfo },
@@ -113,6 +119,7 @@ final class TerminationCoordinator: TerminationHandler {
     ) {
         self.shutdownBudget = shutdownBudget
         self.flushSnapshotSync = flushSnapshotSync
+        self.releaseVirtualDisplay = releaseVirtualDisplay
         self.restorePrivateSpace = restorePrivateSpace
         self.windowsProvider = windowsProvider
         self.fallbackMonitor = fallbackMonitor
@@ -179,13 +186,15 @@ final class TerminationCoordinator: TerminationHandler {
         switch reason {
             case .cleanMenuQuit, .willTerminate, .signal:
                 flushSnapshotSync()
+                let parkingRect = releaseVirtualDisplay()
                 restorePrivateSpace()
                 let deadline = DispatchTime.now() + shutdownBudget
-                restoreCornerParkedWindows(deadline: deadline)
+                restoreParkedWindows(parkingRect: parkingRect, deadline: deadline)
                 debugPostTermination(deadline)
             case .crash:
                 // Crash skips snapshot save so broken state never overwrites the last good checkpoint,
                 // and skips synchronous AX waits to prevent AX-thread deadlock.
+                _ = releaseVirtualDisplay()
                 restorePrivateSpace()
         }
         return true
@@ -204,12 +213,23 @@ final class TerminationCoordinator: TerminationHandler {
         handlersInstalled = false
     }
 
-    private func restoreCornerParkedWindows(deadline: DispatchTime) {
+    private func restoreParkedWindows(parkingRect: Rect?, deadline: DispatchTime) {
+        let migrationDeadline = min(deadline, DispatchTime.now() + .milliseconds(250))
         for candidate in windowsProvider() {
-            guard candidate.isParkedInCorner, !candidate.isSticky, candidate.layoutReason == .standard else {
+            guard candidate.isParked, !candidate.isSticky, candidate.layoutReason == .standard else {
                 continue
             }
             guard DispatchTime.now() < deadline else { break }
+            // WindowServer can overwrite an AX move while returning windows from a removed display.
+            if let parkingRect {
+                while DispatchTime.now() < migrationDeadline,
+                      let frame = candidate.getAxRectForTermination(migrationDeadline),
+                      parkingRect.contains(frame.topLeftCorner),
+                      DispatchTime.now() + .milliseconds(10) < migrationDeadline
+                {
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+            }
             let monitor: MonitorInfo
             let windowSize: CGSize?
             if let knownMonitor = candidate.monitor {
@@ -240,7 +260,7 @@ final class TerminationCoordinator: TerminationHandler {
         MacWindow.allWindowsMap.values.map { window in
             TerminationWindowCandidate(
                 windowId: window.windowId,
-                isParkedInCorner: window.isParkedInCorner,
+                isParked: window.isParked,
                 isSticky: window.isSticky,
                 layoutReason: window.layoutReason,
                 savedProportionalPosition: window.prevUnhiddenProportionalPositionInsideWorkspaceRect,

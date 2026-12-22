@@ -83,7 +83,7 @@ extension NSScreen {
         frame.minX == 0 && frame.minY == 0
     }
 
-    fileprivate var displayId: CGDirectDisplayID? {
+    var displayId: CGDirectDisplayID? {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
@@ -100,7 +100,7 @@ extension NSScreen {
     fileprivate var rect: Rect { frame.withYAxisFlipped }
 
     /// Same as ``rect`` but for ``visibleFrame``
-    fileprivate var visibleRect: Rect { visibleFrame.withYAxisFlipped }
+    var visibleRect: Rect { visibleFrame.withYAxisFlipped }
 }
 
 private let testMonitorInfoRect = Rect(topLeftX: 0, topLeftY: 0, width: 1920, height: 1080)
@@ -123,10 +123,10 @@ var mainMonitorInfo: MonitorInfo {
         }
         return testMonitorInfo
     }
-    let screens = NSScreen.screens
+    let screens = managedScreens
     // Fallback: If main screen can't be found (e.g., during display reconfiguration),
     // return screens.first or testMonitor to avoid crash
-    let screen = screens.withIndex.singleOrNil(where: \.value.isMainScreen) ?? screens.first.map { (0, $0) }
+    let screen = screens.singleOrNil(where: \.value.isMainScreen) ?? screens.first
     guard let screen else { return testMonitorInfo }
     return LazyMonitorInfo(monitorAppKitNsScreenScreensId: screen.index + 1, isMain: true, screen.value)
 }
@@ -135,7 +135,13 @@ var globalUnsortedMonitorInfos: [MonitorInfo] {
     if isUnitTest {
         return unsafe testMonitorInfos ?? [testMonitorInfo]
     }
-    return NSScreen.screens.enumerated().map { $0.element.toMonitorInfo(monitorAppKitNsScreenScreensId: $0.offset + 1) }
+    return managedScreens.map { $0.value.toMonitorInfo(monitorAppKitNsScreenScreensId: $0.index + 1) }
+}
+
+private var managedScreens: [(index: Int, value: NSScreen)] {
+    let screens = NSScreen.screens.withIndex
+    guard let ownedId = VirtualDisplay.activeScreenId() else { return screens }
+    return screens.filter { VirtualDisplay.shouldManageScreen(displayId: $0.value.displayId, ownedDisplayId: ownedId) }
 }
 
 var globalSortedMonitorInfos: [MonitorInfo] {

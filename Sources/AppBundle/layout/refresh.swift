@@ -213,12 +213,16 @@ private func layoutWorkspaces() async throws {
     if TrayMenuModel.shared.isEnabled { projectWorkspaceTemplates() }
     await judgeExclusiveTilingBeforeDraw()
     if !TrayMenuModel.shared.isEnabled {
+        try await VirtualDisplay.releaseForLayout()
         for workspace in Workspace.all {
             try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: workspace.workspaceMonitorInfo) // todo as!
             try await workspace.layoutWorkspace() // Unhide tiling windows from corner
         }
         return
     }
+    let privateSpace = config.hideWindowsInPrivateSpace ? PrivateSpace.getOrCreate() : nil
+    let useVirtualDisplay = privateSpace == nil && config.hideWindowsInVirtualDisplay
+    if !useVirtualDisplay { try await VirtualDisplay.releaseForLayout() }
     let monitors = globalUnsortedMonitorInfos
     let monitorRects = monitors.map(\.rect)
 
@@ -230,8 +234,12 @@ private func layoutWorkspaces() async throws {
         try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: monitor) // todo as!
         try await workspace.layoutWorkspaceUnlessRulesPending()
     }
-    let privateSpace = config.hideWindowsInPrivateSpace ? PrivateSpace.getOrCreate() : nil
-    TrayMenuModel.shared.setIfChanged(\.isUsingCornerFallback, config.hideWindowsInPrivateSpace && privateSpace == nil)
+    let parkingRect = useVirtualDisplay ? VirtualDisplay.update(monitors: monitors) : nil
+    TrayMenuModel.shared.setIfChanged(\.hidingMethod, HidingMethod.select(
+        privateSpaceAvailable: privateSpace != nil,
+        virtualDisplayAvailable: parkingRect != nil,
+        requested: config.hideWindowsInPrivateSpace || config.hideWindowsInVirtualDisplay,
+    ))
     for workspace in Workspace.all where !workspace.isVisible {
         // hotfix: A concurrent refresh session may garbage collect the workspace while this loop is suspended
         // todo: drop this hotfix after we linearize all sessions
@@ -246,15 +254,17 @@ private func layoutWorkspaces() async throws {
         try await unhide(windows.filter(\.isSticky), monitor: monitor)
         let hideable = windows.filter { !$0.isSticky }
         let toStash = privateSpace == nil ? [] : hideable.filter(\.canHideInPrivateSpace)
-        let toCorner = privateSpace == nil ? hideable : hideable.filter { !$0.canHideInPrivateSpace }
-        let hiddenByOtherMethod = toStash.filter { $0.isHidden && !$0.isHiddenInPrivateSpace } + toCorner.filter(\.isHiddenInPrivateSpace)
+        let toPark = privateSpace == nil ? hideable : hideable.filter { !$0.canHideInPrivateSpace }
+        let hiddenByOtherMethod = toStash.filter { $0.isHidden && !$0.isHiddenInPrivateSpace } + toPark.filter(\.isHiddenInPrivateSpace)
         try await unhide(hiddenByOtherMethod, monitor: monitor)
         let toHide = toStash.filter { !$0.isHidden }
         let stashed = privateSpace?.stash(toHide, monitorRect: monitor.rect) ?? true
-        for window in stashed ? toCorner : toCorner + toHide {
-            try await window.hideInCorner(otherMonitorRects: otherMonitorRects)
+        for window in stashed ? toPark : toPark + toHide {
+            try await window.park(otherMonitorRects: otherMonitorRects, parkingRect: parkingRect)
         }
     }
+    // Adding a display can move windows. Save their original positions in park() first.
+    if useVirtualDisplay { VirtualDisplay.startIfNeeded(monitors: monitors) }
 }
 
 @MainActor
