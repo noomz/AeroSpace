@@ -4,9 +4,7 @@ import Common
 final class MacWindow: Window {
     let macApp: MacApp
     private(set) var prevUnhiddenProportionalPositionInsideWorkspaceRect: Point?
-    /// Explicit corner-parking state, separate from `prevUnhiddenProportionalPositionInsideWorkspaceRect`
-    /// (which is also saved when entering macOS native fullscreen/minimize/hide without parking in a corner).
-    private(set) var isParkedInCorner: Bool = false
+    private(set) var isParked: Bool = false
     /// The monitor the window was on when it moved into the private Space; nil while it isn't there
     private var privateSpaceMonitorRect: Rect?
 
@@ -152,7 +150,6 @@ final class MacWindow: Window {
         macApp.closeAndUnregisterAxWindow(windowId)
     }
 
-    /// Save the current window position so it can be restored later by unhideFromCorner.
     @MainActor
     @discardableResult
     func saveFloatingPositionIfNeeded() async throws -> Bool {
@@ -162,7 +159,7 @@ final class MacWindow: Window {
         let workspaceRect = workspace.workspaceMonitorInfo.rect
         let visibleRect = workspace.workspaceMonitorInfo.visibleRect
         guard let windowRect = try await getAxRect(.cancellable) else { return false }
-        // Check again after the suspension point above. Another hideInCorner/unhideFromCorner
+        // Check again after the suspension point above. Another park/unpark
         // cycle may have already saved the correct position while this AX read was awaiting.
         guard !screenSleepWakeInProgress else { return false }
         guard prevUnhiddenProportionalPositionInsideWorkspaceRect == nil else { return true }
@@ -195,33 +192,32 @@ final class MacWindow: Window {
 
     // todo it's part of the window layout and should be moved to layoutRecursive.swift
     @MainActor
-    func hideInCorner(_ corner: OptimalHideCorner) async throws {
+    func park(otherMonitorRects: [Rect], parkingRect: Rect?) async throws {
         guard !screenSleepWakeInProgress else { return }
         guard let nodeMonitorInfo else { return }
-        // Don't move a floating window to a hide corner unless we know how to restore it.
         guard try await saveFloatingPositionIfNeeded() else { return }
         guard !screenSleepWakeInProgress else { return }
-        let p: Point
-        switch corner {
-            case .bottomLeftCorner:
-                guard let s = try await getAxSize(.cancellable) else { fallthrough }
-                // Zoom will jump off if you do one pixel offset https://github.com/nikitabobko/AeroSpace/issues/527
-                // todo this ad hoc won't be necessary once I implement optimization suggested by Zalim
-                let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: -1)
-                p = nodeMonitorInfo.visibleRect.bottomLeftCorner + onePixelOffset + Point(x: -s.width, y: 0)
-            case .bottomRightCorner:
-                // Zoom will jump off if you do one pixel offset https://github.com/nikitabobko/AeroSpace/issues/527
-                // todo this ad hoc won't be necessary once I implement optimization suggested by Zalim
-                let onePixelOffset = macApp.appId == .zoom ? .zero : Point(x: 1, y: 1)
-                p = nodeMonitorInfo.visibleRect.bottomRightCorner - onePixelOffset
+        let position: Point
+        if let parkingRect {
+            position = parkingRect.topLeftCorner
+        } else {
+            // Zoom jumps away if we leave a one-point strip. https://github.com/nikitabobko/AeroSpace/issues/527
+            let hiding = CornerHiding(
+                visibleRect: nodeMonitorInfo.visibleRect,
+                otherMonitorRects: otherMonitorRects,
+                inset: macApp.appId == .zoom ? 0 : 1,
+            )
+            let size = hiding.needsWindowSize ? try await getAxSize(.cancellable) : nil
+            guard !screenSleepWakeInProgress else { return }
+            position = hiding.position(for: size)
         }
-        setAxFrame(p, nil)
-        isParkedInCorner = true
+        setAxFrame(position, nil)
+        isParked = true
     }
 
     @MainActor
-    func unhideFromCorner() {
-        isParkedInCorner = false
+    func unpark() {
+        isParked = false
         guard let prevUnhiddenProportionalPositionInsideWorkspaceRect else { return }
         guard let nodeWorkspace else { return } // hiding only makes sense for workspace windows
         guard let parent else { return }
@@ -256,7 +252,7 @@ final class MacWindow: Window {
 
     @MainActor
     func markHiddenInPrivateSpace(monitorRect: Rect) {
-        isParkedInCorner = false
+        isParked = false
         privateSpaceMonitorRect = monitorRect
     }
 
@@ -271,7 +267,7 @@ final class MacWindow: Window {
 
     @MainActor
     override var parkedUnhiddenGeometry: (lastUnhiddenFrame: Rect, sourceMonitorRect: Rect)? {
-        guard isParkedInCorner,
+        guard isParked,
               let prop = prevUnhiddenProportionalPositionInsideWorkspaceRect,
               let monitorRect = nodeWorkspace?.workspaceMonitorInfo.rect
         else { return nil }
@@ -287,7 +283,7 @@ final class MacWindow: Window {
     @MainActor
     override func applyRestoredParkedPosition(proportional: Point) {
         prevUnhiddenProportionalPositionInsideWorkspaceRect = proportional
-        isParkedInCorner = true
+        isParked = true
     }
 
     var canHideInPrivateSpace: Bool {
@@ -322,12 +318,10 @@ final class MacWindow: Window {
                 ), nil)
             }
         }
-        unhideFromCorner()
+        unpark()
     }
 
-    var isHiddenInCorner: Bool { isParkedInCorner }
-
-    override var isHidden: Bool { isHiddenInCorner || isHiddenInPrivateSpace }
+    override var isHidden: Bool { isParked || isHiddenInPrivateSpace }
 
     override func getAxSize(_ cm: CancellationMode) async throws -> CGSize? {
         try await macApp.getAxSize(windowId, cm)

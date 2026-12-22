@@ -177,8 +177,31 @@ func refreshObs(_: AXObserver, _: AXUIElement, notif: CFString, _: UnsafeMutable
     }
 }
 
-enum OptimalHideCorner {
-    case bottomLeftCorner, bottomRightCorner
+struct CornerHiding {
+    let visibleRect: Rect
+    let otherMonitorRects: [Rect]
+    let inset: CGFloat
+
+    // macOS raises parked windows to keep their title bars on screen, by up to 52 pt on 27.3.
+    private var estimatedTop: CGFloat { visibleRect.maxY - 52 }
+    private var right: Point { visibleRect.bottomRightCorner - Point(x: inset, y: inset) }
+
+    var needsWindowSize: Bool {
+        otherMonitorRects.contains { $0.maxX > right.x && $0.maxY > estimatedTop }
+    }
+
+    func position(for size: CGSize?) -> Point {
+        guard let size else { return right }
+        let left = visibleRect.bottomLeftCorner + Point(x: inset - size.width, y: -inset)
+        func overlap(at point: Point) -> CGFloat {
+            let parked = Rect(topLeftX: point.x, topLeftY: estimatedTop, width: size.width, height: size.height)
+            return otherMonitorRects.reduce(0) { total, monitor in
+                let intersection = parked.intersection(monitor)
+                return total + intersection.width * intersection.height
+            }
+        }
+        return overlap(at: left) < overlap(at: right) ? left : right
+    }
 }
 
 @MainActor
@@ -190,37 +213,18 @@ private func layoutWorkspaces() async throws {
     if TrayMenuModel.shared.isEnabled { projectWorkspaceTemplates() }
     await judgeExclusiveTilingBeforeDraw()
     if !TrayMenuModel.shared.isEnabled {
+        try await VirtualDisplay.releaseForLayout()
         for workspace in Workspace.all {
             try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: workspace.workspaceMonitorInfo) // todo as!
             try await workspace.layoutWorkspace() // Unhide tiling windows from corner
         }
         return
     }
+    let privateSpace = config.hideWindowsInPrivateSpace ? PrivateSpace.getOrCreate() : nil
+    let useVirtualDisplay = privateSpace == nil && config.hideWindowsInVirtualDisplay
+    if !useVirtualDisplay { try await VirtualDisplay.releaseForLayout() }
     let monitors = globalUnsortedMonitorInfos
-    var monitorToOptimalHideCorner: [Point: OptimalHideCorner] = [:]
-    for monitor in monitors {
-        let xOff = monitor.width * 0.1
-        let yOff = monitor.height * 0.1
-        // brc = bottomRightCorner
-        let brc1 = monitor.rect.bottomRightCorner + Point(x: 2, y: -yOff)
-        let brc2 = monitor.rect.bottomRightCorner + Point(x: -xOff, y: 2)
-        let brc3 = monitor.rect.bottomRightCorner + Point(x: 2, y: 2)
-
-        // blc = bottomLeftCorner
-        let blc1 = monitor.rect.bottomLeftCorner + Point(x: -2, y: -yOff)
-        let blc2 = monitor.rect.bottomLeftCorner + Point(x: xOff, y: 2)
-        let blc3 = monitor.rect.bottomLeftCorner + Point(x: -2, y: 2)
-
-        func contains(_ monitor: MonitorInfo, _ point: Point) -> Int { monitor.rect.contains(point) ? 1 : 0 }
-        let important = 10
-
-        let corner: OptimalHideCorner =
-            monitors.sumOfInt { contains($0, blc1) + contains($0, blc2) + important * contains($0, blc3) } <
-            monitors.sumOfInt { contains($0, brc1) + contains($0, brc2) + important * contains($0, brc3) }
-            ? .bottomLeftCorner
-            : .bottomRightCorner
-        monitorToOptimalHideCorner[monitor.rect.topLeftCorner] = corner
-    }
+    let monitorRects = monitors.map(\.rect)
 
     // to reduce flicker, first unhide visible workspaces, then hide invisible ones
     for monitor in monitors {
@@ -230,11 +234,17 @@ private func layoutWorkspaces() async throws {
         try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: monitor) // todo as!
         try await workspace.layoutWorkspaceUnlessRulesPending()
     }
-    let privateSpace = config.hideWindowsInPrivateSpace ? PrivateSpace.getOrCreate() : nil
+    let parkingRect = useVirtualDisplay ? VirtualDisplay.update(monitors: monitors) : nil
+    TrayMenuModel.shared.setIfChanged(\.hidingMethod, HidingMethod.select(
+        privateSpaceAvailable: privateSpace != nil,
+        virtualDisplayAvailable: parkingRect != nil,
+        requested: config.hideWindowsInPrivateSpace || config.hideWindowsInVirtualDisplay,
+    ))
     for workspace in Workspace.all where !workspace.isVisible {
         // hotfix: A concurrent refresh session may garbage collect the workspace while this loop is suspended
         // todo: drop this hotfix after we linearize all sessions
         guard let monitor = workspace.nodeMonitorInfo else { continue }
+        let otherMonitorRects = monitorRects.filter { $0 != monitor.rect }
         // Skip windows in special macOS states - they're already invisible/handled by macOS
         // and their position was already saved when entering the macOS state
         let windows = (workspace.allLeafWindowsRecursive as! [MacWindow]).filter { // todo as!
@@ -244,16 +254,17 @@ private func layoutWorkspaces() async throws {
         try await unhide(windows.filter(\.isSticky), monitor: monitor)
         let hideable = windows.filter { !$0.isSticky }
         let toStash = privateSpace == nil ? [] : hideable.filter(\.canHideInPrivateSpace)
-        let toCorner = privateSpace == nil ? hideable : hideable.filter { !$0.canHideInPrivateSpace }
-        let hiddenByOtherMethod = toStash.filter { $0.isHidden && !$0.isHiddenInPrivateSpace } + toCorner.filter(\.isHiddenInPrivateSpace)
+        let toPark = privateSpace == nil ? hideable : hideable.filter { !$0.canHideInPrivateSpace }
+        let hiddenByOtherMethod = toStash.filter { $0.isHidden && !$0.isHiddenInPrivateSpace } + toPark.filter(\.isHiddenInPrivateSpace)
         try await unhide(hiddenByOtherMethod, monitor: monitor)
         let toHide = toStash.filter { !$0.isHidden }
         let stashed = privateSpace?.stash(toHide, monitorRect: monitor.rect) ?? true
-        let corner = monitorToOptimalHideCorner[monitor.rect.topLeftCorner] ?? .bottomRightCorner
-        for window in stashed ? toCorner : toCorner + toHide {
-            try await window.hideInCorner(corner)
+        for window in stashed ? toPark : toPark + toHide {
+            try await window.park(otherMonitorRects: otherMonitorRects, parkingRect: parkingRect)
         }
     }
+    // Adding a display can move windows. Save their original positions in park() first.
+    if useVirtualDisplay { VirtualDisplay.startIfNeeded(monitors: monitors) }
 }
 
 @MainActor

@@ -30,6 +30,18 @@ struct ConfigTest {
         assertEquals(result.warnings, [])
     }
 
+    @Test func testVirtualDisplayIsOptIn() {
+        assertEquals(parseConfig("").config.hideWindowsInVirtualDisplay, false)
+        assertEquals(
+            parseConfig("hide-windows-in-virtual-display = true").config.hideWindowsInVirtualDisplay,
+            true,
+        )
+        assertEquals(
+            parseConfig("hide-windows-in-virtual-display = false").config.hideWindowsInVirtualDisplay,
+            false,
+        )
+    }
+
     @Test func testConfigVersionOutOfBounds() {
         let result = parseConfig(
             """

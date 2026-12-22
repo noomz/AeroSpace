@@ -25,4 +25,8 @@
 // func _AXUIElementGetWindow(_ axUiElement: AXUIElement, _ id: inout CGWindowID) -> AXError
 AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *identifier);
 
+uint32_t startOwnedVirtualDisplay(void);
+void stopOwnedVirtualDisplay(void);
+bool isParkingDisplay(uint32_t displayId);
+
 #endif

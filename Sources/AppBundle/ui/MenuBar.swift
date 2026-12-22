@@ -27,6 +27,15 @@ public func menuBar(viewModel: TrayMenuModel) -> some Scene { // todo should it 
                 Divider()
             }
             if let token: RunSessionGuard = .isServerEnabled {
+                if viewModel.hidingMethod == .virtualDisplay {
+                    Text("Using an AeroSpace virtual display to hide windows.")
+                    Divider()
+                } else if viewModel.hidingMethod == .corner {
+                    Text(config.hideWindowsInVirtualDisplay
+                        ? "Virtual display unavailable. Using screen corners."
+                        : "Private Space unavailable. Using screen corners.")
+                    Divider()
+                }
                 Text("Workspaces:")
                 ForEach(viewModel.workspaces, id: \.name) { workspace in
                     Button {

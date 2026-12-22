@@ -67,7 +67,7 @@ struct TerminationCoordinatorTest {
 
         func candidate(
             id: UInt64,
-            isParkedInCorner: Bool,
+            isParked: Bool,
             isSticky: Bool = false,
             layoutReason: LayoutReason = .standard,
             savedProp: Point? = nil,
@@ -77,7 +77,7 @@ struct TerminationCoordinatorTest {
             let wid = OpaqueWindowId(id)
             return TerminationWindowCandidate(
                 windowId: wid,
-                isParkedInCorner: isParkedInCorner,
+                isParked: isParked,
                 isSticky: isSticky,
                 layoutReason: layoutReason,
                 savedProportionalPosition: savedProp,
@@ -96,18 +96,18 @@ struct TerminationCoordinatorTest {
 
         let windows: [TerminationWindowCandidate] = [
             // Visible tiled/floating window: untouched
-            candidate(id: 1, isParkedInCorner: false),
+            candidate(id: 1, isParked: false),
             // PrivateSpace-restored window: untouched
-            candidate(id: 2, isParkedInCorner: false),
+            candidate(id: 2, isParked: false),
             // Window with saved floating position from entering macOS native state (not parked in corner): untouched
-            candidate(id: 3, isParkedInCorner: false, savedProp: Point(x: 0.2, y: 0.2)),
+            candidate(id: 3, isParked: false, savedProp: Point(x: 0.2, y: 0.2)),
             // Sticky window: untouched
-            candidate(id: 4, isParkedInCorner: true, isSticky: true, savedProp: Point(x: 0.1, y: 0.1)),
+            candidate(id: 4, isParked: true, isSticky: true, savedProp: Point(x: 0.1, y: 0.1)),
             // macOS native fullscreen / minimized / hidden app: untouched
-            candidate(id: 5, isParkedInCorner: true, layoutReason: .macos(prevParentKind: .floatingWindowsContainer), savedProp: Point(x: 0.1, y: 0.1)),
-            candidate(id: 6, isParkedInCorner: true, layoutReason: .macos(prevParentKind: .tilingContainer), savedProp: Point(x: 0.1, y: 0.1)),
+            candidate(id: 5, isParked: true, layoutReason: .macos(prevParentKind: .floatingWindowsContainer), savedProp: Point(x: 0.1, y: 0.1)),
+            candidate(id: 6, isParked: true, layoutReason: .macos(prevParentKind: .tilingContainer), savedProp: Point(x: 0.1, y: 0.1)),
             // Genuinely corner-parked standard non-sticky window on secondary monitor: position-only restore
-            candidate(id: 7, isParkedInCorner: true, savedProp: Point(x: 0.1, y: 0.2), lastFloatingSize: CGSize(width: 600, height: 400), monitor: Self.rightMonitor),
+            candidate(id: 7, isParked: true, savedProp: Point(x: 0.1, y: 0.2), lastFloatingSize: CGSize(width: 600, height: 400), monitor: Self.rightMonitor),
         ]
 
         let coordinator = TerminationCoordinator(
@@ -176,11 +176,45 @@ struct TerminationCoordinatorTest {
         assertEquals(oversized, Self.rightMonitor.visibleRect.topLeftCorner)
     }
 
+    @Test func quitRestoresAWindowAfterItLeavesTheVirtualDisplay() {
+        var events: [String] = []
+        var frames = [Self.rightMonitor.visibleRect, Self.mainMonitor.visibleRect]
+        let window = TerminationWindowCandidate(
+            windowId: OpaqueWindowId(10),
+            isParked: true,
+            isSticky: false,
+            layoutReason: .standard,
+            savedProportionalPosition: Point(x: 0.25, y: 0.25),
+            lastFloatingSize: CGSize(width: 400, height: 300),
+            monitor: Self.mainMonitor,
+            getAxRectForTermination: { _ in
+                events.append("read")
+                return frames.removeFirst()
+            },
+            setAxFrameForTermination: { position, _, _ in
+                events.append("restore")
+                assertEquals(position, Point(x: 480, y: 270))
+                return true
+            },
+        )
+        let coordinator = TerminationCoordinator(
+            releaseVirtualDisplay: {
+                events.append("release")
+                return Self.rightMonitor.rect
+            },
+            restorePrivateSpace: {},
+            windowsProvider: { [window] },
+            debugPostTermination: { _ in },
+        )
+        assertTrue(coordinator.terminate(.signal))
+        assertEquals(events, ["release", "read", "read", "restore"])
+    }
+
     @Test func privateSpaceRestoreRunsBeforeCornerUnhide() {
         var events: [String] = []
         let parked = TerminationWindowCandidate(
             windowId: OpaqueWindowId(10),
-            isParkedInCorner: true,
+            isParked: true,
             isSticky: false,
             layoutReason: .standard,
             savedProportionalPosition: Point(x: 0.2, y: 0.2),
@@ -216,7 +250,7 @@ struct TerminationCoordinatorTest {
 
         let parked = TerminationWindowCandidate(
             windowId: OpaqueWindowId(11),
-            isParkedInCorner: true,
+            isParked: true,
             isSticky: false,
             layoutReason: .standard,
             savedProportionalPosition: Point(x: 0.1, y: 0.1),
@@ -349,7 +383,7 @@ struct TerminationCoordinatorTest {
 
         let parked = TerminationWindowCandidate(
             windowId: OpaqueWindowId(20),
-            isParkedInCorner: true,
+            isParked: true,
             isSticky: false,
             layoutReason: .standard,
             savedProportionalPosition: Point(x: 0.2, y: 0.2),
@@ -394,7 +428,7 @@ struct TerminationCoordinatorTest {
             let wid = OpaqueWindowId(id)
             return TerminationWindowCandidate(
                 windowId: wid,
-                isParkedInCorner: true,
+                isParked: true,
                 isSticky: false,
                 layoutReason: .standard,
                 savedProportionalPosition: Point(x: 0.1, y: 0.1),

@@ -75,7 +75,7 @@ final class PrivateSpace {
         if isUnsupported { return nil }
         guard let skyLight = env.skyLight(), let spaceId = skyLight.createSpace() else {
             isUnsupported = true
-            eprint("Can't create a private Space. Falling back to hiding windows in the screen corner")
+            eprint("Can't create a private Space.")
             return nil
         }
         let session = env.sessionId()
@@ -109,7 +109,7 @@ final class PrivateSpace {
         guard journal.write(to: journalUrl) else {
             skyLight.destroySpace(spaceId)
             isUnsupported = true
-            eprint("Falling back to hiding windows in the screen corner")
+            eprint("Cannot use a private Space without a recovery journal.")
             return nil
         }
         current = PrivateSpace(journal, env: env)
