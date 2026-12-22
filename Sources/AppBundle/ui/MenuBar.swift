@@ -27,6 +27,10 @@ public func menuBar(viewModel: TrayMenuModel) -> some Scene { // todo should it 
                 Divider()
             }
             if let token: RunSessionGuard = .isServerEnabled {
+                if viewModel.isUsingCornerFallback {
+                    Text("Private Space unavailable. Using screen corners.")
+                    Divider()
+                }
                 Text("Workspaces:")
                 ForEach(viewModel.workspaces, id: \.name) { workspace in
                     Button {

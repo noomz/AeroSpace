@@ -182,31 +182,25 @@ struct CornerHiding {
     let otherMonitorRects: [Rect]
     let inset: CGFloat
 
+    // macOS raises parked windows to keep their title bars on screen, by up to 52 pt on 27.3.
+    private var estimatedTop: CGFloat { visibleRect.maxY - 52 }
+    private var right: Point { visibleRect.bottomRightCorner - Point(x: inset, y: inset) }
+
     var needsWindowSize: Bool {
-        let xOff = visibleRect.width * 0.1
-        let yOff = visibleRect.height * 0.1
-        // brc = bottomRightCorner
-        let brc1 = visibleRect.bottomRightCorner + Point(x: 2, y: -yOff)
-        let brc2 = visibleRect.bottomRightCorner + Point(x: -xOff, y: 2)
-        let brc3 = visibleRect.bottomRightCorner + Point(x: 2, y: 2)
-
-        // blc = bottomLeftCorner
-        let blc1 = visibleRect.bottomLeftCorner + Point(x: -2, y: -yOff)
-        let blc2 = visibleRect.bottomLeftCorner + Point(x: xOff, y: 2)
-        let blc3 = visibleRect.bottomLeftCorner + Point(x: -2, y: 2)
-
-        func contains(_ rect: Rect, _ point: Point) -> Int { rect.contains(point) ? 1 : 0 }
-        let important = 10
-
-        return otherMonitorRects.sumOfInt { contains($0, blc1) + contains($0, blc2) + important * contains($0, blc3) } <
-            otherMonitorRects.sumOfInt { contains($0, brc1) + contains($0, brc2) + important * contains($0, brc3) }
+        otherMonitorRects.contains { $0.maxX > right.x && $0.maxY > estimatedTop }
     }
 
     func position(for size: CGSize?) -> Point {
-        if needsWindowSize, let size {
-            return visibleRect.bottomLeftCorner + Point(x: inset - size.width, y: -inset)
+        guard let size else { return right }
+        let left = visibleRect.bottomLeftCorner + Point(x: inset - size.width, y: -inset)
+        func overlap(at point: Point) -> CGFloat {
+            let parked = Rect(topLeftX: point.x, topLeftY: estimatedTop, width: size.width, height: size.height)
+            return otherMonitorRects.reduce(0) { total, monitor in
+                let intersection = parked.intersection(monitor)
+                return total + intersection.width * intersection.height
+            }
         }
-        return visibleRect.bottomRightCorner - Point(x: inset, y: inset)
+        return overlap(at: left) < overlap(at: right) ? left : right
     }
 }
 
@@ -237,6 +231,7 @@ private func layoutWorkspaces() async throws {
         try await workspace.layoutWorkspaceUnlessRulesPending()
     }
     let privateSpace = config.hideWindowsInPrivateSpace ? PrivateSpace.getOrCreate() : nil
+    TrayMenuModel.shared.setIfChanged(\.isUsingCornerFallback, config.hideWindowsInPrivateSpace && privateSpace == nil)
     for workspace in Workspace.all where !workspace.isVisible {
         // hotfix: A concurrent refresh session may garbage collect the workspace while this loop is suspended
         // todo: drop this hotfix after we linearize all sessions

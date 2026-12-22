@@ -13,6 +13,7 @@ public final class TrayMenuModel: ObservableObject {
     @Published var workspaces: [WorkspaceViewModel] = []
     @Published var experimentalUISettings: ExperimentalUISettings = ExperimentalUISettings()
     @Published var sponsorshipMessage: String = sponsorshipPrompts.randomElement().orDie()
+    @Published var isUsingCornerFallback = false
     @Published var lastReloadConfigContainedWarnings: Bool = false
     @Published var axPermissionStatus: AxPermissionStatus = .waitingWithPrompt {
         didSet { axPermissionStatusPoll?.cancel() }
@@ -83,7 +84,7 @@ enum AxPermissionStatus: Equatable {
 extension TrayMenuModel {
     /// Writes only when the value actually changed, so `@Published` does not invalidate
     /// MenuBarExtra (and re-rasterize its label) for a byte-identical value.
-    fileprivate func setIfChanged<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<TrayMenuModel, Value>, _ newValue: Value) {
+    func setIfChanged<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<TrayMenuModel, Value>, _ newValue: Value) {
         if self[keyPath: keyPath] != newValue { self[keyPath: keyPath] = newValue }
     }
 }

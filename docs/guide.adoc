@@ -465,8 +465,12 @@ Native macOS Spaces have a lot of problems
 * Apple doesn't provide public API to communicate with Spaces (create/delete/reorder/switch Space and move windows between Spaces)
 
 Since Spaces are so hard to deal with, AeroSpace reimplements Spaces and calls them "Workspaces".
-The idea is that if the workspace isn’t active then all of its windows are placed outside the visible area of the screen, in the bottom right or left corner.
-Once you switch back to the workspace, (e.g. by the means of xref:commands.adoc#workspace[workspace] command, or `cmd + tab`) windows are placed back to the visible area of the screen.
+By default, AeroSpace hides windows on inactive workspaces in a private macOS Space.
+Set `hide-windows-in-private-space = false` to hide them in a bottom corner of the screen instead.
+When you switch back with the xref:commands.adoc#workspace[workspace] command or `cmd + tab`, AeroSpace brings the windows back.
+
+macOS 27.3 rejects requests to create a private Space, so AeroSpace uses screen corners regardless of this setting.
+When this happens with the setting enabled, the AeroSpace menu shows "Private Space unavailable. Using screen corners."
 
 When you quit the AeroSpace or when the AeroSpace detects that it's about to crash, AeroSpace will place all windows back to the visible area of the screen.
 
@@ -476,19 +480,20 @@ The intended workflow of using AeroSpace workspaces is to only have one macOS Sp
 
 [NOTE]
 ====
-For better or worse, macOS doesn’t allow to place windows outside the visible area entirely.
-You will still be able to see a 1 pixel vertical line of "hidden" windows in the bottom right or left corner of your screen.
-That means, that if AeroSpace crashes badly you will still be able to manually "unhide" the windows by dragging these few pixels to the center of the screen.
+When AeroSpace hides windows in a corner, macOS can leave a thin vertical strip visible.
+If AeroSpace crashes, you can drag that strip back to the center of the screen.
 
 If you want to minimize the visibility of hidden windows, it's recommended to place Dock in the bottom (and additionally turn automatic hiding on)
 ====
 
 === Proper monitor arrangement
 
-Since AeroSpace needs a free space to hide windows in,
-please make sure to arrange monitors in a way where *every monitor has free space in the bottom right or left corner.* (`System Settings -> Displays -> Arrange...`)
+For corner hiding, open *System Settings > Displays > Arrange* and leave at least one bottom corner of each display clear.
+If both corners are blocked, AeroSpace chooses the corner where it expects less of the window to show on other displays.
 
-If you fail to arrange your monitors properly, you will see parts of hidden windows on other monitors.
+Even when two displays line up at the bottom, macOS can move a hidden window up to keep its title bar on screen.
+If a strip appears on a neighboring display, move that display up in the arrangement.
+On macOS 27.3, the title bar can extend about 52 points above the bottom edge.
 
 .Bad monitor arrangement. Monitor 2 doesn't have free space in either of the bottom corners
 image::./assets/monitor-arrangement-1-bad.svg[,,align="center"]
