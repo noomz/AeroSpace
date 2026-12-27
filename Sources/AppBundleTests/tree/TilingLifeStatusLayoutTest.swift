@@ -11,7 +11,7 @@ struct TilingLifeStatusLayoutTest {
     /// still has the status it got behind the lock. Layout must not skip the column: layoutTiles would keep its space in
     /// the other window's weight, and the workspace would settle at 3:1 once the next session marks the column alive
     @Test func layoutReadsFreshContainerStatusAfterWindowsComeBack() async throws {
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         let rect = Rect(topLeftX: 0, topLeftY: 0, width: 100, height: 100)
         var windows: [TestWindow] = []
         var column: TilingContainer!

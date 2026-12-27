@@ -6,7 +6,7 @@ import os
 let signposter = OSSignposter(subsystem: aeroSpaceAppId, category: .pointsOfInterest)
 
 let myPid = NSRunningApplication.current.processIdentifier
-let lockScreenAppBundleId = "com.apple.loginwindow"
+let lockScreenAppBundleId = "com.apple.loginwindow" // #lockscreen
 
 @MainActor
 func initTerminationHandler() {
@@ -17,8 +17,18 @@ func initTerminationHandler() {
     unsafe _terminationHandler = TerminationCoordinator.shared
 }
 
-@MainActor
-func terminateApp() -> Never {
+@MainActor func restartApp() -> Never {
+    let bundle = Bundle.main.bundleURL
+    if bundle.pathExtension == "app" {
+        // `open` merely activates the app if it's still running. Wait for this process to exit first
+        let script = "while /bin/kill -0 \"$0\" 2> /dev/null; do /bin/sleep 0.1; done; exec /usr/bin/open \"$1\""
+        _ = try? Process.run(URL(filePath: "/bin/sh"), arguments: ["-c", script, String(myPid), bundle.path])
+    }
+    quitApp()
+}
+
+@MainActor func quitApp() -> Never {
+    terminationHandler?.beforeTermination(.cleanMenuQuit)
     NSApplication.shared.terminate(nil)
     die("Unreachable code")
 }

@@ -141,7 +141,7 @@ enum SessionRestore {
         let live = monitors.enumerated().map { LiveMonitorDescriptor(index: $0.offset, $0.element) }
         let match = matchSavedMonitors(saved: snapshot.monitors, live: live, focusedWorkspace: snapshot.focusedWorkspace)
         for (liveIdx, wsName) in match.visibleWorkspaceByLiveIndex.sorted(by: { $0.key < $1.key }) {
-            _ = monitors[liveIdx].setVisibleWorkspace(Workspace.get(byName: wsName))
+            _ = monitors[liveIdx].setVisibleWorkspace(Workspace.getOrCreate(byName: wsName))
         }
     }
 
@@ -262,7 +262,7 @@ enum SessionRestore {
             let savedMonitor = snapshot.monitors[assignment.savedIndex]
             let liveMonitor = monitors[assignment.liveIndex]
             for savedWorkspace in savedMonitor.workspaces {
-                let workspace = Workspace.get(byName: savedWorkspace.name)
+                let workspace = Workspace.getOrCreate(byName: savedWorkspace.name)
                 _ = liveMonitor.bindWorkspace(workspace)
 
                 let prevRoot = workspace.rootTilingContainer
@@ -327,7 +327,7 @@ enum SessionRestore {
 
         // Final visibility per live monitor
         for (liveIdx, wsName) in monitorMatch.visibleWorkspaceByLiveIndex.sorted(by: { $0.key < $1.key }) {
-            let ws = Workspace.get(byName: wsName)
+            let ws = Workspace.getOrCreate(byName: wsName)
             let liveMonitor = monitors[liveIdx]
             if ws.nodeMonitorInfo?.rect.topLeftCorner == liveMonitor.rect.topLeftCorner {
                 _ = liveMonitor.setVisibleWorkspace(ws)
@@ -341,7 +341,7 @@ enum SessionRestore {
         {
             _ = focusedWin.focusWindow()
         } else {
-            _ = Workspace.get(byName: snapshot.focusedWorkspace).focusWorkspace()
+            _ = Workspace.getOrCreate(byName: snapshot.focusedWorkspace).focusWorkspace()
         }
 
         // Final sticky binding onto each sticky window's monitor's visible workspace

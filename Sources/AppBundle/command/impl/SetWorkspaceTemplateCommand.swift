@@ -14,7 +14,7 @@ struct SetWorkspaceTemplateCommand: Command {
             if workspaceTemplates[name]?.template == nil { return .succ } // A null root cleared it: nothing to apply
         }
         if !args.apply { return .succ }
-        switch applyWorkspaceTemplate(Workspace.get(byName: name)) {
+        switch applyWorkspaceTemplate(Workspace.getOrCreate(byName: name)) {
             case nil:
                 return .fail(io.err("Workspace '\(name)' has no template"))
             case .applied:

@@ -8,7 +8,7 @@ struct FocusFollowsMouseTest {
     init() { setUpWorkspacesForTests() }
 
     @Test func testSmallFloatingInsideBiggerTiled() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -39,7 +39,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testSmallFloatingFlushWithCornerAndEdgeOfBiggerTiled() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -77,7 +77,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testSmallFloatingInsideBiggerFloating() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigFloating = TestWindow.new(
             id: 1,
             parent: workspace.floatingWindowsContainer,
@@ -101,7 +101,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testSmallTiledInsideBiggerFloating() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigFloating = TestWindow.new(
             id: 1,
             parent: workspace.floatingWindowsContainer,
@@ -125,7 +125,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testSmallFloatingProtrudingWithinToleranceIsIgnored() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -149,7 +149,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testSmallFloatingProtrudingPastToleranceAllowsFocus() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -173,7 +173,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testPartOutsideSafeAreaDoesNotCount() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let safeArea = workspace.workspaceMonitorInfo.safeAreaRect
         let bigTiled = TestWindow.new(id: 1, parent: workspace.rootTilingContainer, rect: safeArea)
         let hangingOffBottomRight = TestWindow.new(
@@ -209,7 +209,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testDisjointSideBySideWindowsAllowFocus() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let leftTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -233,7 +233,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testMovingFromBiggerFocusedToSmallerFloatingInsideAllowsFocus() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -257,7 +257,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testSameWindowAllowsFocus() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let window = TestWindow.new(
             id: 1,
             parent: workspace.floatingWindowsContainer,
@@ -276,7 +276,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testOverlappingTiledWindowsAllowFocus() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         workspace.rootTilingContainer.layout = .accordion
         let outerTiled = TestWindow.new(
             id: 1,
@@ -301,7 +301,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testTargetDrawnOnTopOfFocusedAllowsFocus() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -325,8 +325,8 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testDifferentWorkspacesAllowFocus() async throws {
-        let workspaceA = Workspace.get(byName: "a")
-        let workspaceB = Workspace.get(byName: "b")
+        let workspaceA = Workspace.getOrCreate(byName: "a")
+        let workspaceB = Workspace.getOrCreate(byName: "b")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspaceA.rootTilingContainer,
@@ -350,7 +350,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testNilAndZeroSizedRectsAllowFocus() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigRect = Rect(topLeftX: 0, topLeftY: 0, width: 1000, height: 800)
         let bigTiled = TestWindow.new(id: 1, parent: workspace.rootTilingContainer, rect: bigRect)
         let nilTarget = TestWindow.new(id: 2, parent: workspace.rootTilingContainer, rect: nil)
@@ -395,7 +395,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testEnclosingCheckCombinedWithEdgeInset() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let bigTiled = TestWindow.new(
             id: 1,
             parent: workspace.rootTilingContainer,
@@ -432,7 +432,7 @@ struct FocusFollowsMouseTest {
     }
 
     @Test func testFloatingCoverPercentStillBlocksAroundCoveringWindow() async throws {
-        let workspace = Workspace.get(byName: "a")
+        let workspace = Workspace.getOrCreate(byName: "a")
         let visible = workspace.workspaceMonitorInfo.visibleRect
         let targetTiled = TestWindow.new(
             id: 1,

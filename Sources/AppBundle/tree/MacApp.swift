@@ -95,15 +95,20 @@ final class MacApp: AbstractApp {
                     (refreshObs, [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification] + (experimentalNativeTabs ? [kAXMainWindowChangedNotification] : [])),
                 ]
                 let job = RunLoopJob(.cancellable)
-                let subscriptions = (try? unsafe AxSubscription.bulkSubscribe(nsApp, axApp, job, handlers)) ?? []
-                let isGood = !subscriptions.isEmpty
-                let app = isGood ? MacApp(nsApp, axApp, subscriptions, Thread.current) : nil
+                let (app, isApiDisabled): (MacApp?, Bool) = switch try? unsafe AxSubscription.bulkSubscribe(nsApp, axApp, job, handlers) {
+                    case .success(let subscriptions): (MacApp(nsApp, axApp, subscriptions, Thread.current), false)
+                    // AXIsProcessTrusted() keeps returning true in this state. E.g. after the app bundle is replaced on disk
+                    case .failure(let error): (nil, error == .apiDisabled)
+                    case nil: (nil, false)
+                }
+                let isGood = app != nil
 
                 let appAxSubscriptionsThreadGuarded = app?.appAxSubscriptions
                 let windowsThreadGuarded = app?.windows
                 let axAppThreadGuarded = app?.axApp
 
                 Task.startUnstructured { @MainActor in
+                    if isApiDisabled { TrayMenuModel.shared.isAxApiDisabled = true }
                     allAppsMap[pid] = app
                     if app != nil {
                         failedPids.removeValue(forKey: pid)
@@ -390,6 +395,7 @@ final class MacApp: AbstractApp {
                 }
                 var aliveOrInvisible: [UInt32: AxWindow] = windowsValue.filter { !bgTabsScheduledForPrune.contains($0.key) }
                 var aliveWindowIds: Set<UInt32> = []
+                // #lockscreen
                 // Second line of defence against lock screen. See the first line of defence: closedWindowsCache
                 // Second and third lines of defence are technically needed only to avoid potential flickering
                 if frontmostAppBundleId != lockScreenAppBundleId {
@@ -553,9 +559,10 @@ private final class AxWindow {
             (movedObs, [kAXMovedNotification]),
             (resizedObs, [kAXResizedNotification]),
         ]
-        let subscriptions = try unsafe AxSubscription.bulkSubscribe(nsApp, ax, job, handlers)
-        if subscriptions.isEmpty { return nil }
-        return AxWindow(windowId: windowId, ax, fingerprint, subscriptions)
+        return switch try unsafe AxSubscription.bulkSubscribe(nsApp, ax, job, handlers) {
+            case .success(let subscriptions): AxWindow(windowId: windowId, ax, fingerprint, subscriptions)
+            case .failure: nil
+        }
     }
 }
 

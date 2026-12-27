@@ -92,7 +92,7 @@ enum SetTemplateResult: Equatable {
 
 /// Stores the template in `json` for `workspaceName`. Checks everything before it changes anything
 @MainActor
-func setWorkspaceTemplate(_ json: String, workspace workspaceName: String) -> Result<SetTemplateResult, String> {
+func setWorkspaceTemplate(_ json: String, workspace workspaceName: String) -> Res<SetTemplateResult, String> {
     let payload: WorkspaceTemplatePayload
     do {
         payload = try JSONDecoder().decode(WorkspaceTemplatePayload.self, from: Data(json.utf8))

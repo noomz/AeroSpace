@@ -127,9 +127,7 @@ final class TerminationCoordinator: TerminationHandler {
         self.exitProcess = exitProcess
     }
 
-    static func defaultSignals(isDebug: Bool) -> [Int32] {
-        isDebug ? [SIGTERM, SIGINT] : [SIGTERM]
-    }
+    static let defaultSignals: [Int32] = [SIGTERM, SIGINT]
 
     func installHandlers(
         notificationCenter: NotificationCenter = .default,
@@ -148,7 +146,7 @@ final class TerminationCoordinator: TerminationHandler {
             }
         }
 
-        let targetSignals = signals ?? TerminationCoordinator.defaultSignals(isDebug: isDebug)
+        let targetSignals = signals ?? TerminationCoordinator.defaultSignals
         for sig in targetSignals {
             installSignalSource(sig)
         }

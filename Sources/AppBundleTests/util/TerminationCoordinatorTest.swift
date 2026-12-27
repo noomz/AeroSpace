@@ -330,15 +330,9 @@ struct TerminationCoordinatorTest {
         assertEquals(exitCodes, [0])
     }
 
-    @Test func defaultSignalsInstallSigtermAndNeverSigkill() {
-        let releaseSignals = TerminationCoordinator.defaultSignals(isDebug: false)
-        assertEquals(releaseSignals, [SIGTERM])
-        assertEquals(releaseSignals.contains(SIGKILL), false)
-
-        let debugSignals = TerminationCoordinator.defaultSignals(isDebug: true)
-        assertTrue(debugSignals.contains(SIGTERM))
-        assertTrue(debugSignals.contains(SIGINT))
-        assertEquals(debugSignals.contains(SIGKILL), false)
+    @Test func defaultSignalsInstallSigtermAndSigintAndNeverSigkill() {
+        assertEquals(TerminationCoordinator.defaultSignals, [SIGTERM, SIGINT])
+        assertEquals(TerminationCoordinator.defaultSignals.contains(SIGKILL), false)
     }
 
     @Test func retainedDispatchSourceDeliversSignalOnMainActor() async {

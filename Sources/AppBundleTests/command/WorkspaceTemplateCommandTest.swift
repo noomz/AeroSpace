@@ -132,7 +132,7 @@ struct WorkspaceTemplateCommandTest {
     }
 
     @Test func applyProjectsTheTemplateAndASecondApplyChangesNothing() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, textEdit, on: workspace)
         assertTrue(templateWindow(2, finder, on: workspace).focusWindow())
         templateWindow(3, safari, on: workspace)
@@ -151,7 +151,7 @@ struct WorkspaceTemplateCommandTest {
     }
 
     @Test func stdinWithApplyStoresThenApplies() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, safari, on: workspace)
         templateWindow(2, textEdit, on: workspace)
         assertEquals(await setTemplate("C", threeAppTemplate, apply: true).exitCode.rawValue, 0)
@@ -173,7 +173,7 @@ struct WorkspaceTemplateCommandTest {
     }
 
     @Test func invisibleWindowKeepsNormalPlacement() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, safari, on: workspace)
         templateWindow(2, textEdit, on: workspace).lifeStatus = .invisible
         await setTemplate("C", threeAppTemplate)
@@ -188,7 +188,7 @@ struct WorkspaceTemplateCommandTest {
     }
 
     @Test func monitorConditionIsCheckedAtProjection() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, safari, on: workspace)
         templateWindow(2, textEdit, on: workspace)
         let before = LayoutSplit(workspace.rootTilingContainer)
@@ -213,7 +213,7 @@ struct WorkspaceTemplateCommandTest {
     }
 
     @Test func pendingRulesKeepNormalPlacement() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, safari, on: workspace)
         let ruled = templateWindow(2, textEdit, on: workspace)
         await setTemplate("C", threeAppTemplate)
@@ -234,7 +234,7 @@ struct WorkspaceTemplateCommandTest {
                 workspaceTemplates = [:]
                 config.enableNormalizationFlattenContainers = flatten
                 config.enableNormalizationOppositeOrientationForNestedContainers = opposite
-                let workspace = Workspace.get(byName: "C")
+                let workspace = Workspace.getOrCreate(byName: "C")
                 templateWindow(1, safari, on: workspace)
                 templateWindow(2, finder, on: workspace)
                 templateWindow(3, textEdit, on: workspace)
@@ -250,7 +250,7 @@ struct WorkspaceTemplateCommandTest {
     }
 
     @Test func rePushOfTheSameTemplateKeepsTheProjectedMembership() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, safari, on: workspace)
         templateWindow(2, textEdit, on: workspace)
         await setTemplate("C", threeAppTemplate, generation: 1, apply: true)
@@ -333,7 +333,7 @@ struct WorkspaceTemplateCommandTest {
         assertEquals((unlatchedSession["restored-window-ids"] as? [NSNumber])?.map(\.uint64Value), [])
         assertEquals((unlatchedSession["unmatched-window-ids"] as? [NSNumber])?.map(\.uint64Value), [])
 
-        let ws = Workspace.get(byName: "T")
+        let ws = Workspace.getOrCreate(byName: "T")
         let w20 = templateWindow(20, safari, on: ws)
         let w5 = templateWindow(5, textEdit, on: ws)
         SessionRestore.beginLoading()
@@ -354,7 +354,7 @@ struct WorkspaceTemplateCommandTest {
         defer { unsafe _experimentalNativeTabs = prevTabs }
         unsafe _experimentalNativeTabs = false
 
-        let ws = Workspace.get(byName: "T")
+        let ws = Workspace.getOrCreate(byName: "T")
         let kitty = TestApp.other("space.noomz.kitty")
         let chrome = TestApp.other("com.google.Chrome")
         let wRestoredB = TestWindow.new(id: 272991, parent: ws.rootTilingContainer, app: kitty)
@@ -416,7 +416,7 @@ struct WorkspaceTemplateCommandTest {
             unsafe _experimentalNativeTabs = currentTabs
             config.experimentalNativeTabs = !currentTabs // config reload drift must be ignored; latched value governs
 
-            let ws = Workspace.get(byName: "T")
+            let ws = Workspace.getOrCreate(byName: "T")
             let app = TestApp.other("space.noomz.kitty")
             let win = TestWindow.new(id: 101, parent: ws.rootTilingContainer, app: app)
             let saved = [SavedWindow(key: SavedWindowKey(nativeWindowId: 101, pid: app.pid, appBundleId: app.rawAppBundleId))]

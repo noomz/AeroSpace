@@ -37,7 +37,7 @@ struct ApplyLayoutCommandTest {
 
     /// h[1(w=2), v[2(w=3), 3]] with window 2 focused
     private func setUpThreeWindows() -> Workspace {
-        let workspace = Workspace.get(byName: "W")
+        let workspace = Workspace.getOrCreate(byName: "W")
         workspace.rootTilingContainer.apply {
             TestWindow.new(id: 1, parent: $0, adaptiveWeight: 2)
             TilingContainer.newVTiles(parent: $0, adaptiveWeight: 1).apply {
@@ -143,7 +143,7 @@ struct ApplyLayoutCommandTest {
 
     @Test func hiddenWorkspaceDoesNotBecomeTheMonitorsMostRecent() async throws {
         let hidden = setUpThreeWindows()
-        let visible = Workspace.get(byName: "V")
+        let visible = Workspace.getOrCreate(byName: "V")
         assertEquals(visible.focusWorkspace(), true)
         let container = try #require(visible.parent)
         let mruBefore = container.mostRecentChild

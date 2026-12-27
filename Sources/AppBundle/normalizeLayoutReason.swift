@@ -76,7 +76,7 @@ import Common
                 }
             case .macos(let prevParentKind):
                 if !freshIsMacosFullscreen && !freshIsMacosMinimized && !freshIsMacosWindowOfHiddenApp {
-                    let targetWorkspace = window.minimizedFromWorkspaceName.map { Workspace.get(byName: $0) } ?? workspace
+                    let targetWorkspace = window.minimizedFromWorkspaceName.map { Workspace.getOrCreate(byName: $0) } ?? workspace
                     window.minimizedFromWorkspaceName = nil
                     try await exitMacOsNativeUnconventionalState(window: window, prevParentKind: prevParentKind, workspace: targetWorkspace, .cancellable)
                 }

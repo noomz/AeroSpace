@@ -5,7 +5,7 @@ import Common
 /// every tiling window is alive, `tree` holds exactly the workspace's tiling windows, and normalization would not change
 /// it. Returns whether the tree changed.
 @MainActor
-func commitLayout(_ tree: LayoutSplit, to workspace: Workspace) -> Result<Bool, String> {
+func commitLayout(_ tree: LayoutSplit, to workspace: Workspace) -> Res<Bool, String> {
     let oldRoot = workspace.rootTilingContainer
     let liveWindows = oldRoot.allLeafWindowsRecursive
     if liveWindows.contains(where: { $0.lifeStatus != .alive }) {

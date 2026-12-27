@@ -64,7 +64,7 @@ struct SessionRestoreTest {
     @Test func exactThreeTupleKeyMatchAndReadyCutoff() {
         let appA = TestApp.other("space.noomz.kitty")
         let appB = TestApp.other("com.google.Chrome")
-        let ws = Workspace.get(byName: "T")
+        let ws = Workspace.getOrCreate(byName: "T")
 
         let winMatched = TestWindow.new(id: 101, parent: ws.rootTilingContainer, app: appA)
         let winWrongId = TestWindow.new(id: 102, parent: ws.rootTilingContainer, app: appA)
@@ -179,7 +179,7 @@ struct SessionRestoreTest {
                 rawRun: parseCommand("move-node-to-workspace CB").cmdOrDie,
             ),
         ]
-        let win = TestWindow.new(id: 50, parent: Workspace.get(byName: "A").rootTilingContainer, app: app)
+        let win = TestWindow.new(id: 50, parent: Workspace.getOrCreate(byName: "A").rootTilingContainer, app: app)
         assertEquals(SessionRestore.isMatchedWindow(win), false)
         await runOnWindowDetected(ifConventional: win)
         assertEquals(win.nodeWorkspace?.name, "CB")
@@ -193,7 +193,7 @@ struct SessionRestoreTest {
             setUpWorkspacesForTests()
             unsafe _experimentalNativeTabs = currentTabs
             let app = TestApp.other("space.noomz.kitty")
-            let ws = Workspace.get(byName: "T")
+            let ws = Workspace.getOrCreate(byName: "T")
             let w = TestWindow.new(id: 10, parent: ws.rootTilingContainer, app: app)
             let sw = makeSavedWindow(id: 10, pid: app.pid, appBundleId: app.rawAppBundleId)
             let snap = SessionSnapshot(
@@ -274,7 +274,7 @@ struct SessionRestoreTest {
 
     @Test func startupPhaseBarrierBlocksConcurrentActivationAndStartsSocketAfterReady() async throws {
         let app = TestApp.other("space.noomz.kitty")
-        let ws = Workspace.get(byName: "T")
+        let ws = Workspace.getOrCreate(byName: "T")
         let w1 = TestWindow.new(id: 1, parent: ws.rootTilingContainer, app: app)
         let w2 = TestWindow.new(id: 2, parent: ws.rootTilingContainer, app: app)
         let w3 = TestWindow.new(id: 3, parent: ws.rootTilingContainer, app: app)
@@ -390,7 +390,7 @@ struct SessionRestoreTest {
         assertEquals(phaseAtSocketStart, .ready)
         assertEquals(smartLayoutRan, false)
         // >3 windows kept saved .tiles because smartLayoutAtStartup() was skipped
-        assertEquals(Workspace.get(byName: "T").rootTilingContainer.layout, .tiles)
+        assertEquals(Workspace.getOrCreate(byName: "T").rootTilingContainer.layout, .tiles)
         assertEquals(globalFocus.windowOrNil?.windowId, w2.windowId)
         assertEquals(trace, [
             "1:lock",
@@ -488,7 +488,7 @@ struct SessionRestoreTest {
         assertTrue(SessionRestore.prepareFromDisk(url: url, expectedSession: Self.testSession))
 
         // Seed stale closedWindowsCache before restore to verify step (5) resets it
-        let tempWs = Workspace.get(byName: "TMP")
+        let tempWs = Workspace.getOrCreate(byName: "TMP")
         let staleWin = TestWindow.new(id: 999, parent: tempWs.rootTilingContainer, app: appNew)
         cacheClosedWindowIfNeeded()
         assertTrue(isInClosedWindowsCache(staleWin.windowId))
@@ -524,7 +524,7 @@ struct SessionRestoreTest {
         assertEquals(isInClosedWindowsCache(staleWin.windowId), false)
 
         // Exact tree structure, layouts, weights, MRU restored via bindFrozenContainer
-        let wsC = Workspace.get(byName: "C")
+        let wsC = Workspace.getOrCreate(byName: "C")
         let root = wsC.rootTilingContainer
         assertEquals(root.orientation, .h)
         assertEquals(root.layout, .tiles)
@@ -559,8 +559,8 @@ struct SessionRestoreTest {
 
     @Test func metadataRestoreFullscreenSurvivesLayoutParkedRemapAndMinimizedAffinity() async throws {
         let app = TestApp.other("com.example.meta")
-        let wsT = Workspace.get(byName: "T")
-        let wsFour = Workspace.get(byName: "4")
+        let wsT = Workspace.getOrCreate(byName: "T")
+        let wsFour = Workspace.getOrCreate(byName: "4")
 
         // Pre-bind an unmatched orphan on T to prove tiled fullscreen MRU still survives orphan rebinding
         let orphan = TestWindow.new(id: 500, parent: wsT.rootTilingContainer, rect: Rect(topLeftX: 0, topLeftY: 0, width: 500, height: 500), app: TestApp.other("com.orphan"))
@@ -737,7 +737,7 @@ struct SessionRestoreTest {
         config.workspaceToMonitorForceAssignment = ["F": [.main]]
 
         let app = TestApp.other("com.example.multi")
-        let tmpWs = Workspace.get(byName: "TMP")
+        let tmpWs = Workspace.getOrCreate(byName: "TMP")
         let liveBuiltInWin = TestWindow.new(id: 1, parent: tmpWs.rootTilingContainer, app: app)
         let liveStickyWin = TestWindow.new(id: 2, parent: tmpWs.rootTilingContainer, app: app)
         let liveForcedWin = TestWindow.new(id: 3, parent: tmpWs.rootTilingContainer, app: app)
@@ -842,14 +842,14 @@ struct SessionRestoreTest {
         _ = SessionRestore.finishStartup(liveWindows: [liveBuiltInWin, liveStickyWin, liveForcedWin])
 
         // Built-in matched built-in; empty nested container for closed window 999 cleaned up
-        let wsC = Workspace.get(byName: "C")
+        let wsC = Workspace.getOrCreate(byName: "C")
         assertEquals(wsC.workspaceMonitorInfo.displayId, 100)
         assertEquals(wsC.rootTilingContainer.children.count, 1)
         assertEquals((wsC.rootTilingContainer.children[0] as? Window)?.windowId, liveBuiltInWin.windowId)
         assertEquals(builtIn.visibleWorkspace.name, "C")
 
         // Force-assigned workspace "F" moved onto external monitor (displayId 200)
-        let wsF = Workspace.get(byName: "F")
+        let wsF = Workspace.getOrCreate(byName: "F")
         assertEquals(wsF.workspaceMonitorInfo.displayId, 200)
 
         // External visible workspace stayed "T"
@@ -888,8 +888,8 @@ struct SessionRestoreTest {
         unsafe testMonitorInfos = [builtIn, external]
         gcMonitors()
         // Fresh start: each monitor shows some other workspace than the snapshot did
-        _ = external.setVisibleWorkspace(Workspace.get(byName: "FRESH_EXT"))
-        _ = builtIn.setVisibleWorkspace(Workspace.get(byName: "FRESH_BUILTIN"))
+        _ = external.setVisibleWorkspace(Workspace.getOrCreate(byName: "FRESH_EXT"))
+        _ = builtIn.setVisibleWorkspace(Workspace.getOrCreate(byName: "FRESH_BUILTIN"))
 
         let app = TestApp.other("com.example.v84")
         let savedC = makeSavedWindow(id: 1, pid: app.pid, appBundleId: app.rawAppBundleId)
@@ -932,10 +932,10 @@ struct SessionRestoreTest {
         // Startup registration's default placement for a window opened on the Studio while AeroSpace was down
         let defaultWs = Point(x: 900, y: 600).monitorApproximation.visibleWorkspace
         assertEquals(defaultWs.name, "T")
-        let liveC = TestWindow.new(id: 1, parent: Workspace.get(byName: "TMP").rootTilingContainer, app: app)
+        let liveC = TestWindow.new(id: 1, parent: Workspace.getOrCreate(byName: "TMP").rootTilingContainer, app: app)
         let arrival = TestWindow.new(id: 50, parent: defaultWs.rootTilingContainer, app: app)
         // A window an on-window-detected rule already moved elsewhere keeps that workspace
-        let ruled = TestWindow.new(id: 51, parent: Workspace.get(byName: "E").rootTilingContainer, app: app)
+        let ruled = TestWindow.new(id: 51, parent: Workspace.getOrCreate(byName: "E").rootTilingContainer, app: app)
 
         assertTrue(SessionRestore.applyPendingRestoreIfNeeded(liveWindows: [liveC, arrival, ruled], liveMonitors: [builtIn, external]))
         _ = SessionRestore.finishStartup(liveWindows: [liveC, arrival, ruled])

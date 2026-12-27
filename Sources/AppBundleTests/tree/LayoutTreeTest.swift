@@ -68,7 +68,7 @@ struct LayoutTreeTest {
         setUpWorkspacesForTests()
         config.enableNormalizationFlattenContainers = flags.flatten
         config.enableNormalizationOppositeOrientationForNestedContainers = flags.oppositeOrientation
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         buildLiveTree(tree, on: workspace)
         var previous = LayoutSplit(workspace.rootTilingContainer)
         for _ in 0 ..< 20 {
@@ -96,7 +96,7 @@ struct LayoutTreeTest {
                 setUpWorkspacesForTests()
                 config.enableNormalizationFlattenContainers = flags.flatten
                 config.enableNormalizationOppositeOrientationForNestedContainers = flags.oppositeOrientation
-                let workspace = Workspace.get(byName: name)
+                let workspace = Workspace.getOrCreate(byName: name)
                 buildLiveTree(canonical, on: workspace)
                 workspace.normalizeContainers()
                 assertEquals(LayoutSplit(workspace.rootTilingContainer), canonical, additionalMsg: "\(flags)")
@@ -107,7 +107,7 @@ struct LayoutTreeTest {
     @Test func rootAbsorbsOnlyOneContainerPerLivePass() {
         // The reason canonical() iterates: one normalizeContainers pass leaves h[v[h[1,2]]] as v[h[1,2]]
         config.enableNormalizationFlattenContainers = true
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         buildLiveTree(h(v(h(w(1), w(2)))).asSplit, on: workspace)
         workspace.normalizeContainers()
         assertEquals(LayoutSplit(workspace.rootTilingContainer), v(h(w(1), w(2))).asSplit)

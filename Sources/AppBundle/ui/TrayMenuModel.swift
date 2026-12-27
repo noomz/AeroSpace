@@ -15,6 +15,8 @@ public final class TrayMenuModel: ObservableObject {
     @Published var sponsorshipMessage: String = sponsorshipPrompts.randomElement().orDie()
     @Published var hidingMethod: HidingMethod = .disabled
     @Published var lastReloadConfigContainedWarnings: Bool = false
+    @Published var isAxApiDisabled: Bool = false
+    var hasWarnings: Bool { lastReloadConfigContainedWarnings || isAxApiDisabled }
     @Published var axPermissionStatus: AxPermissionStatus = .waitingWithPrompt {
         didSet { axPermissionStatusPoll?.cancel() }
     }

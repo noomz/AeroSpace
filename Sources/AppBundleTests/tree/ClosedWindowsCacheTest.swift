@@ -13,7 +13,7 @@ struct ClosedWindowsCacheTest {
 
     // https://github.com/nikitabobko/AeroSpace/issues/2234
     @Test func testDontRestoreCacheIfScreenWasNeverLocked() async throws {
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
         cacheClosedWindowIfNeeded() // The window is about to die
         window.unbindFromParent()
@@ -25,7 +25,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testRestoreCacheIfScreenWasLockedAfterCaching() async throws {
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
         cacheClosedWindowIfNeeded()
         window.unbindFromParent()
@@ -39,7 +39,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testRestoreCacheIfCachedWhileScreenIsLocked() async throws {
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
 
         onScreenLocked()
@@ -76,7 +76,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testDontRestoreCacheCapturedAfterUnlock() async throws {
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         onScreenLocked()
         onScreenUnlocked()
 
@@ -90,7 +90,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testResetCacheForgetsScreenLock() async throws {
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         let window = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
         cacheClosedWindowIfNeeded()
         window.unbindFromParent()
@@ -108,7 +108,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testRestoreWindowSavedAfterMissingSibling() async throws {
-        let workspaceA = Workspace.get(byName: "a")
+        let workspaceA = Workspace.getOrCreate(byName: "a")
         let workspaceB = globalFocus.workspace
         let window1 = TestWindow.new(id: 1, parent: workspaceA.rootTilingContainer)
         let window2 = TestWindow.new(id: 2, parent: workspaceA.rootTilingContainer)
@@ -132,7 +132,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testRestoreWindowInNestedContainerWithMissingSibling() async throws {
-        let workspaceA = Workspace.get(byName: "a")
+        let workspaceA = Workspace.getOrCreate(byName: "a")
         let workspaceB = globalFocus.workspace
         let window1 = TestWindow.new(id: 1, parent: workspaceA.rootTilingContainer)
         let nested = TilingContainer.newVTiles(
@@ -172,7 +172,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testEmptyNestedContainerOfMissingWindowsIsNormalizedAway() async throws {
-        let workspaceA = Workspace.get(byName: "a")
+        let workspaceA = Workspace.getOrCreate(byName: "a")
         let workspaceB = globalFocus.workspace
         let nested = TilingContainer.newVTiles(
             parent: workspaceA.rootTilingContainer,
@@ -196,7 +196,7 @@ struct ClosedWindowsCacheTest {
     }
 
     @Test func testRestoreFloatingWindowWhileTiledSiblingIsMissing() async throws {
-        let workspaceA = Workspace.get(byName: "a")
+        let workspaceA = Workspace.getOrCreate(byName: "a")
         let workspaceB = globalFocus.workspace
         let window1 = TestWindow.new(id: 1, parent: workspaceA.rootTilingContainer)
         let window2 = TestWindow.new(id: 2, parent: workspaceA.floatingWindowsContainer)
@@ -220,7 +220,7 @@ struct ClosedWindowsCacheTest {
 
     /// h[1, v(2, 3)] dies behind the lock screen, then the screen is unlocked
     private func lockWithNestedWorkspace() -> (Workspace, ContinuousClock.Instant) {
-        let workspace = Workspace.get(byName: name)
+        let workspace = Workspace.getOrCreate(byName: name)
         workspace.rootTilingContainer.apply {
             TestWindow.new(id: 1, parent: $0)
             TilingContainer.newVTiles(parent: $0, adaptiveWeight: 1).apply {

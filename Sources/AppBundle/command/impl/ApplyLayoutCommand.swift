@@ -21,7 +21,7 @@ private let maxLayoutDepth = 64
 
 /// Validates the envelope, then commits its tree with `commitLayout`. Returns whether the tree changed.
 @MainActor
-func applyLayout(_ json: String, to workspace: Workspace) -> Result<Bool, String> {
+func applyLayout(_ json: String, to workspace: Workspace) -> Res<Bool, String> {
     let envelope: LayoutEnvelope
     do {
         envelope = try JSONDecoder().decode(LayoutEnvelope.self, from: Data(json.utf8))

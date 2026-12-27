@@ -74,6 +74,8 @@ extension CmdArgs {
                 command = MoveWorkspaceToMonitorCommand(args: self as! MoveWorkspaceToMonitorCmdArgs)
             case .readLayout:
                 command = ReadLayoutCommand(args: self as! ReadLayoutCmdArgs)
+            case .quitServer:
+                command = QuitServerCommand(args: self as! QuitServerCmdArgs)
             case .reloadConfig:
                 command = ReloadConfigCommand(args: self as! ReloadConfigCmdArgs)
             case .resize:

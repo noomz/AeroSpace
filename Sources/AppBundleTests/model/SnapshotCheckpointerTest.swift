@@ -96,7 +96,7 @@ struct SnapshotCheckpointerTest {
         let appChrome = TestApp.other("com.google.Chrome")
         let appNotes = TestApp.other("com.apple.Notes")
 
-        let wsT = Workspace.get(byName: "T")
+        let wsT = Workspace.getOrCreate(byName: "T")
         wsT.rootTilingContainer.changeOrientation(.h)
         wsT.rootTilingContainer.layout = .tiles
         let w1 = TestWindow.new(id: 101, parent: wsT.rootTilingContainer, adaptiveWeight: 2, app: appKitty)
@@ -128,7 +128,7 @@ struct SnapshotCheckpointerTest {
         minimized.minimizedFromWorkspaceName = "T"
         minimized.layoutReason = .macos(prevParentKind: .tilingContainer)
 
-        let wsC = Workspace.get(byName: "C")
+        let wsC = Workspace.getOrCreate(byName: "C")
         let wc1 = TestWindow.new(id: 201, parent: wsC.rootTilingContainer, app: TestApp.other(textEdit))
         let wc2 = TestWindow.new(id: 202, parent: wsC.rootTilingContainer, app: TestApp.other(finder))
         workspaceTemplates["C"] = WorkspaceTemplateEntry(
@@ -175,7 +175,7 @@ struct SnapshotCheckpointerTest {
         assertTrue(snapshot.write(to: url))
 
         // Scramble live placement before restoring
-        let scratch = Workspace.get(byName: "SCRATCH")
+        let scratch = Workspace.getOrCreate(byName: "SCRATCH")
         for w in [w1, w2, w3, floating, fullWin, minimized, wc1, wc2] {
             w.bind(to: scratch.rootTilingContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
             w.isSticky = false
@@ -432,7 +432,7 @@ struct SnapshotCheckpointerTest {
         initializeScreenLockState(isLocked: false)
 
         // Gate 3: any workspace has isWaitingForWindowsToReturn
-        let ws = Workspace.get(byName: "T")
+        let ws = Workspace.getOrCreate(byName: "T")
         let w = TestWindow.new(id: 301, parent: ws.rootTilingContainer)
         onScreenLocked()
         cacheClosedWindowIfNeeded()
@@ -497,7 +497,7 @@ struct SnapshotCheckpointerTest {
         unsafe testMonitorInfos = [makeBuiltInTestMonitor()]
         gcMonitors()
 
-        let wsC = Workspace.get(byName: "C")
+        let wsC = Workspace.getOrCreate(byName: "C")
         // Build a manually rearranged tree different from threeAppTemplate h[TextEdit, v[Finder, Safari]]:
         // Put v[Safari, h[TextEdit, Finder]]
         wsC.rootTilingContainer.changeOrientation(.v)
@@ -528,7 +528,7 @@ struct SnapshotCheckpointerTest {
         // Wipe in-memory template table as a new server process does
         workspaceTemplates = [:]
         // Scramble windows into a temporary workspace before restore
-        let scratch = Workspace.get(byName: "SCRATCH")
+        let scratch = Workspace.getOrCreate(byName: "SCRATCH")
         for w in [wSafari, wTextEdit, wFinder] {
             w.bind(to: scratch.rootTilingContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
         }
@@ -577,7 +577,7 @@ struct SnapshotCheckpointerTest {
             setUpWorkspacesForTests()
             unsafe testMonitorInfos = [makeBuiltInTestMonitor()]
             gcMonitors()
-            let wsC = Workspace.get(byName: "C")
+            let wsC = Workspace.getOrCreate(byName: "C")
             wsC.rootTilingContainer.changeOrientation(.v)
             let wS = templateWindow(501, safari, on: wsC)
             let wT = templateWindow(502, textEdit, on: wsC)

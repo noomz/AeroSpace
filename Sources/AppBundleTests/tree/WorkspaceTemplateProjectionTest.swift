@@ -16,7 +16,7 @@ struct WorkspaceTemplateProjectionTest {
 
     /// C has h[TextEdit | v(Finder | Safari)] with TextEdit (1) and Safari (3) already placed
     private func setUpC() async -> Workspace {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, textEdit, on: workspace)
         templateWindow(3, safari, on: workspace)
         await setTemplate("C", threeAppTemplate)
@@ -50,7 +50,7 @@ struct WorkspaceTemplateProjectionTest {
 
     @Test func ruleMoveReprojectsBothWorkspaces() async {
         let c = await setUpC()
-        let d = Workspace.get(byName: "D")
+        let d = Workspace.getOrCreate(byName: "D")
         templateWindow(5, finder, on: d)
         await setTemplate("D", TemplateSplit(orientation: .v, layout: .tiles, children: [.slot(appBundleId: safari), .slot(appBundleId: finder)]))
         projectWorkspaceTemplates()
@@ -119,7 +119,7 @@ struct WorkspaceTemplateProjectionTest {
     }
 
     @Test func templateSetWhileInactiveAppliesOnceActive() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(3, safari, on: workspace).lifeStatus = .invisible
         templateWindow(1, textEdit, on: workspace)
         await setTemplate("C", threeAppTemplate)
@@ -203,7 +203,7 @@ struct WorkspaceTemplateProjectionTest {
     }
 
     @Test func storingATemplateAppliesItAtTheNextLayout() async {
-        let workspace = Workspace.get(byName: "C")
+        let workspace = Workspace.getOrCreate(byName: "C")
         templateWindow(1, safari, on: workspace)
         templateWindow(2, textEdit, on: workspace)
         projectWorkspaceTemplates() // the session start: no template yet
@@ -303,7 +303,7 @@ struct WorkspaceTemplateProjectionTest {
         _ = await setUpC()
         let focused = globalFocus.workspace
         lockScreen()
-        let d = Workspace.get(byName: "D")
+        let d = Workspace.getOrCreate(byName: "D")
         templateWindow(5, finder, on: d)
         await setTemplate("D", TemplateSplit(orientation: .v, layout: .tiles, children: [.slot(appBundleId: safari), .slot(appBundleId: finder)]))
         projectWorkspaceTemplates()
@@ -326,7 +326,7 @@ struct WorkspaceTemplateProjectionTest {
                 workspaceTemplates = [:]
                 config.enableNormalizationFlattenContainers = flatten
                 config.enableNormalizationOppositeOrientationForNestedContainers = opposite
-                let workspace = Workspace.get(byName: "C")
+                let workspace = Workspace.getOrCreate(byName: "C")
                 templateWindow(1, textEdit, on: workspace)
                 await setTemplate("C", template)
                 projectWorkspaceTemplates()

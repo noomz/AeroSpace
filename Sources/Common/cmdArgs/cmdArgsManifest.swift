@@ -36,6 +36,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case moveNodeToMonitor = "move-node-to-monitor"
     case moveNodeToWorkspace = "move-node-to-workspace"
     case moveWorkspaceToMonitor = "move-workspace-to-monitor"
+    case quitServer = "quit-server"
     case readLayout = "read-layout"
     case reloadConfig = "reload-config"
     case resize
@@ -130,6 +131,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(parseWorkspaceToMonitorCmdArgs)
                 // deprecated
                 result["move-workspace-to-display"] = SubCommandParser(MoveWorkspaceToMonitorCmdArgs.init)
+            case .quitServer:
+                result[kind.rawValue] = SubCommandParser(QuitServerCmdArgs.init)
             case .readLayout:
                 result[kind.rawValue] = SubCommandParser(ReadLayoutCmdArgs.init)
             case .reloadConfig:
