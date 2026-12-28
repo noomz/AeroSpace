@@ -388,7 +388,7 @@ struct SnapshotCheckpointerTest {
 
     // MARK: - C37: All 6 safety gates block checkpoint writes
 
-    @Test func allSixC37GatesBlockAsyncAndSyncCheckpointWrites() async {
+    @Test func c37GatesBlockAsyncWritesAndUnsafeOnesAlsoBlockQuitFlush() async {
         let driver = ManualTimerDriver()
         let writes = OSAllocatedUnfairLock(initialState: 0)
         let url = tempSnapshotUrl("c37-gates")
@@ -417,6 +417,18 @@ struct SnapshotCheckpointerTest {
             assertEquals(checkpointer.lastBlockReason, expectedReason)
             checkpointer.waitForPendingWritesForTests()
             assertEquals(writes.withLock { $0 }, before)
+        }
+
+        // The tree in memory is still right, and a skipped quit flush would restore an arbitrarily old checkpoint
+        func assertOnlyQuitFlushWrites(expectedReason: SnapshotCheckpointBlockReason) {
+            let before = writes.withLock { $0 }
+            checkpointer.noteCommittedSessionBoundary()
+            assertEquals(checkpointer.lastBlockReason, expectedReason)
+            assertEquals(checkpointer.hasPendingScheduledWrite, false)
+            checkpointer.waitForPendingWritesForTests()
+            assertEquals(writes.withLock { $0 }, before)
+            assertEquals(checkpointer.flushSync(), true)
+            assertEquals(writes.withLock { $0 }, before + 1)
         }
 
         // Gate 1: startupPhase != .ready
@@ -464,14 +476,19 @@ struct SnapshotCheckpointerTest {
         let pendingWin = TestWindow.new(id: 302, parent: ws.rootTilingContainer)
         await withRulesPending(pendingWin) {
             assertTrue(hasAnyPendingRules)
-            assertBlocked(expectedReason: .pendingWindowRules)
+            assertOnlyQuitFlushWrites(expectedReason: .pendingWindowRules)
         }
         assertEquals(hasAnyPendingRules, false)
 
         // Gate 6: any app timed out in refresh()
         lastRefreshHadTimedOutApps = true
-        assertBlocked(expectedReason: .timedOutAppsInRefresh)
+        assertOnlyQuitFlushWrites(expectedReason: .timedOutAppsInRefresh)
+        // An unsafe gate wins over a harmless one
+        initializeScreenLockState(isLocked: true)
+        assertBlocked(expectedReason: .screenLocked)
+        initializeScreenLockState(isLocked: false)
         lastRefreshHadTimedOutApps = false
+        let writesBeforeGateFlip = writes.withLock { $0 }
 
         // Gate flipping ON between schedule and timer fire must also block at fire time
         checkpointer.noteCommittedSessionBoundary()
@@ -479,7 +496,7 @@ struct SnapshotCheckpointerTest {
         initializeScreenLockState(isLocked: true)
         driver.advance(by: .seconds(1))
         checkpointer.waitForPendingWritesForTests()
-        assertEquals(writes.withLock { $0 }, 0)
+        assertEquals(writes.withLock { $0 }, writesBeforeGateFlip)
         assertEquals(checkpointer.lastBlockReason, .screenLocked)
 
         // Once all C37 gates are clear, writes proceed normally
@@ -487,8 +504,24 @@ struct SnapshotCheckpointerTest {
         checkpointer.noteCommittedSessionBoundary()
         driver.advance(by: .seconds(1))
         checkpointer.waitForPendingWritesForTests()
-        assertEquals(writes.withLock { $0 }, 1)
+        assertEquals(writes.withLock { $0 }, writesBeforeGateFlip + 1)
         assertEquals(checkpointer.lastBlockReason, nil)
+    }
+
+    /// Its rules must run again on the next launch, and they only run for a window the snapshot doesn't know
+    @Test func quitFlushLeavesOutWindowsWithPendingRules() async {
+        unsafe testMonitorInfos = [makeBuiltInTestMonitor()]
+        gcMonitors()
+        let root = Workspace.getOrCreate(byName: "T").rootTilingContainer
+        let settled = TestWindow.new(id: 401, parent: root)
+        let pending = TestWindow.new(id: 402, parent: root)
+        await withRulesPending(pending) {
+            let snapshot = SessionSnapshot.capture(checkpointGeneration: 1, session: Self.testSession, serverInstance: "srv-pending")
+            let children = snapshot?.monitors.flatMap(\.workspaces).first { $0.name == "T" }?.rootTilingNode.children ?? []
+            let keys = children.compactMap { if case .window(let win) = $0 { win.key } else { nil } }
+            assertEquals(keys, [settled.savedWindowKey].compactMap { $0 })
+            #expect(throws: Never.self) { try snapshot?.validate(expectedSession: Self.testSession) }
+        }
     }
 
     // MARK: - V73: Native templateAdoption across restart

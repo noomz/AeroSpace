@@ -11,7 +11,18 @@ enum SnapshotCheckpointBlockReason: Equatable, Sendable {
     case strandedPrivateSpaceWindows
     case pendingWindowRules
     case timedOutAppsInRefresh
+
+    /// Whether the window tree in memory can't be trusted, so the last checkpoint is better even at quit.
+    /// The other reasons can last for hours (e.g. a hung app), and only delay the background checkpoints
+    var blocksQuitFlush: Bool {
+        switch self {
+            case .startupNotReady, .screenLocked, .waitingForWindowsToReturn, .strandedPrivateSpaceWindows: true
+            case .pendingWindowRules, .timedOutAppsInRefresh: false
+        }
+    }
 }
+
+private let snapshotLogger = Logger(subsystem: aeroSpaceAppId, category: "session-snapshot")
 
 @MainActor
 struct SnapshotCheckpointGates {
@@ -33,6 +44,7 @@ struct SnapshotCheckpointGates {
         hasTimedOutAppsInRefresh: { lastRefreshHadTimedOutApps },
     )
 
+    /// Reasons that also block the quit flush come first
     func firstBlockReason() -> SnapshotCheckpointBlockReason? {
         if !isStartupReady() { return .startupNotReady }
         if isScreenLocked() { return .screenLocked }
@@ -65,7 +77,8 @@ extension SessionSnapshot {
         var workspaceWindowKeys: [String: Set<SavedWindowKey>] = [:]
 
         func buildSavedWindow(_ window: Window, weight: Double = 1) -> SavedWindow? {
-            guard let key = window.savedWindowKey else { return nil }
+            // A window the snapshot knows doesn't run its rules on the next launch, so leave it out until they settle
+            guard !window.hasPendingRules, let key = window.savedWindowKey else { return nil }
             guard seenWindowKeys.insert(key).inserted else { return nil }
             let safeWeight = (weight.isFinite && weight > 0) ? weight : 1
             let floatingSize: SavedSize? = window.lastFloatingSize.flatMap { size in
@@ -384,7 +397,16 @@ final class SnapshotCheckpointer {
     static let shared = SnapshotCheckpointer(allowInUnitTests: false)
 
     private(set) var checkpointGeneration: UInt64 = 0
-    private(set) var lastBlockReason: SnapshotCheckpointBlockReason? = nil
+    private(set) var lastBlockReason: SnapshotCheckpointBlockReason? = nil {
+        didSet {
+            guard lastBlockReason != oldValue else { return }
+            if let lastBlockReason {
+                snapshotLogger.notice("Checkpoints are blocked: \(String(describing: lastBlockReason), privacy: .public)")
+            } else {
+                snapshotLogger.notice("Checkpoints are allowed again")
+            }
+        }
+    }
     private var firstPendingTriggerAt: ContinuousClock.Instant? = nil
     private var pendingTimerCancel: SnapshotTimerCancel? = nil
     private var timerToken: UInt64 = 0
@@ -469,12 +491,11 @@ final class SnapshotCheckpointer {
         cancelPendingTimerOnly()
         firstPendingTriggerAt = nil
 
-        if let reason = gates.firstBlockReason() {
-            lastBlockReason = reason
+        lastBlockReason = gates.firstBlockReason()
+        if let lastBlockReason, lastBlockReason.blocksQuitFlush {
             writer.cancelPendingAsyncAndDrain()
             return false
         }
-        lastBlockReason = nil
 
         let nextGen = checkpointGeneration + 1
         guard let snapshot = captureSnapshot(nextGen) else {
