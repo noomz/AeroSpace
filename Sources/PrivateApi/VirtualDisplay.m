@@ -24,7 +24,7 @@
 @property (readonly) CGDirectDisplayID displayID;
 @end
 
-static CGVirtualDisplay *ownedDisplay;
+static CGVirtualDisplay *ownedDisplays[2]; // Indexed by hiDPI
 static const uint32_t vendor = 0xA3A0, product = 1;
 
 bool isParkingDisplay(uint32_t displayId) {
@@ -46,8 +46,8 @@ static void releaseObject(id object) {
 #endif
 }
 
-uint32_t startOwnedVirtualDisplay(void) {
-    if (ownedDisplay) return ownedDisplay.displayID;
+uint32_t startOwnedVirtualDisplay(bool hiDPI) {
+    if (ownedDisplays[hiDPI]) return ownedDisplays[hiDPI].displayID;
     Class descriptorClass = NSClassFromString(@"CGVirtualDisplayDescriptor");
     Class modeClass = NSClassFromString(@"CGVirtualDisplayMode");
     Class settingsClass = NSClassFromString(@"CGVirtualDisplaySettings");
@@ -73,13 +73,14 @@ uint32_t startOwnedVirtualDisplay(void) {
     }
     descriptor.queue = dispatch_get_main_queue();
     descriptor.name = @"AeroSpace Parking";
-    descriptor.maxPixelsWide = width;
-    descriptor.maxPixelsHigh = height;
+    // The mode is in points. macOS runs it at 2x only if the display has the pixels for it
+    descriptor.maxPixelsWide = hiDPI ? width * 2 : width;
+    descriptor.maxPixelsHigh = hiDPI ? height * 2 : height;
     descriptor.vendorID = vendor;
     descriptor.productID = product;
-    descriptor.serialNum = 0x0001;
+    descriptor.serialNum = hiDPI ? 2 : 1;
     descriptor.sizeInMillimeters = CGSizeMake(width * 0.26, height * 0.26);
-    settings.hiDPI = 0;
+    settings.hiDPI = hiDPI;
     settings.modes = @[mode];
 
     CGVirtualDisplay *display = [(CGVirtualDisplay *)[displayClass alloc] initWithDescriptor:descriptor];
@@ -91,11 +92,13 @@ uint32_t startOwnedVirtualDisplay(void) {
         releaseObject(display);
         return 0;
     }
-    ownedDisplay = display;
+    ownedDisplays[hiDPI] = display;
     return display.displayID;
 }
 
-void stopOwnedVirtualDisplay(void) {
-    releaseObject(ownedDisplay);
-    ownedDisplay = nil;
+void stopOwnedVirtualDisplays(void) {
+    for (int i = 0; i < 2; i++) {
+        releaseObject(ownedDisplays[i]);
+        ownedDisplays[i] = nil;
+    }
 }

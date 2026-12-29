@@ -1,6 +1,13 @@
 import AppKit
 import Common
 
+/// macOS draws every display at 1x or 2x, and a virtual display can't have another scale either
+enum DisplayScale {
+    case x1, x2
+
+    init(backingScaleFactor: CGFloat) { self = backingScaleFactor > 1 ? .x2 : .x1 }
+}
+
 private struct MonitorInfoImpl {
     let monitorAppKitNsScreenScreensId: Int
     let displayId: CGDirectDisplayID?
@@ -9,6 +16,7 @@ private struct MonitorInfoImpl {
     let visibleRect: Rect
     let isMain: Bool
     let isBuiltIn: Bool
+    let scale: DisplayScale
 }
 
 extension MonitorInfoImpl: MonitorInfo {
@@ -29,6 +37,7 @@ protocol MonitorInfo: AeroAny {
     var isMain: Bool { get }
     /// The laptop's own display
     var isBuiltIn: Bool { get }
+    var scale: DisplayScale { get }
 }
 
 final class LazyMonitorInfo: MonitorInfo {
@@ -60,6 +69,7 @@ final class LazyMonitorInfo: MonitorInfo {
 
     var displayId: CGDirectDisplayID? { screen.displayId }
     var isBuiltIn: Bool { screen.isBuiltInDisplay }
+    var scale: DisplayScale { screen.scale }
 }
 
 // Note to myself: Don't use NSScreen.main, it's garbage
@@ -76,6 +86,7 @@ extension NSScreen {
             visibleRect: visibleRect,
             isMain: isMainScreen,
             isBuiltIn: isBuiltInDisplay,
+            scale: scale,
         )
     }
 
@@ -90,6 +101,8 @@ extension NSScreen {
     fileprivate var isBuiltInDisplay: Bool {
         displayId.map { CGDisplayIsBuiltin($0) != 0 } ?? false
     }
+
+    fileprivate var scale: DisplayScale { DisplayScale(backingScaleFactor: backingScaleFactor) }
 
     /// The property is a replacement for Apple's crazy ``frame``
     ///
@@ -112,6 +125,7 @@ private let testMonitorInfo = MonitorInfoImpl(
     visibleRect: testMonitorInfoRect,
     isMain: true,
     isBuiltIn: false,
+    scale: .x2,
 )
 
 nonisolated(unsafe) var testMonitorInfos: [MonitorInfo]? = nil
@@ -140,8 +154,8 @@ var globalUnsortedMonitorInfos: [MonitorInfo] {
 
 private var managedScreens: [(index: Int, value: NSScreen)] {
     let screens = NSScreen.screens.withIndex
-    guard let ownedId = VirtualDisplay.activeScreenId() else { return screens }
-    return screens.filter { VirtualDisplay.shouldManageScreen(displayId: $0.value.displayId, ownedDisplayId: ownedId) }
+    let ownedIds = VirtualDisplay.activeScreenIds().values.toSet()
+    return screens.filter { VirtualDisplay.shouldManageScreen(displayId: $0.value.displayId, ownedDisplayIds: ownedIds) }
 }
 
 var globalSortedMonitorInfos: [MonitorInfo] {

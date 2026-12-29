@@ -484,6 +484,8 @@ The AeroSpace menu indicates when a fallback is in use.
 
 The virtual display is experimental and off by default.
 AeroSpace places it at the right edge of your desktop and excludes it from `aerospace list-monitors` and workspace assignments.
+If you use both Retina (2x) and non-Retina (1x) monitors, AeroSpace creates one virtual display for each scale.
+A hidden window then keeps its scale, so its app doesn't redraw or resize it.
 macOS and other apps can see this display and the windows on it.
 Check which display you select when sharing your screen.
 Save your display arrangement before enabling this option. macOS can discard temporary arrangements when a display disconnects.

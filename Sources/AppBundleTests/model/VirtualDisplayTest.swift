@@ -22,9 +22,14 @@ struct VirtualDisplayTest {
     }
 
     @Test func testVirtualDisplayFilteringKeepsEveryOtherScreen() {
-        #expect(VirtualDisplay.shouldManageScreen(displayId: 5, ownedDisplayId: 9))
-        #expect(VirtualDisplay.shouldManageScreen(displayId: nil, ownedDisplayId: 9))
-        #expect(!VirtualDisplay.shouldManageScreen(displayId: 9, ownedDisplayId: 9))
-        #expect(VirtualDisplay.shouldManageScreen(displayId: 9, ownedDisplayId: nil))
+        #expect(VirtualDisplay.shouldManageScreen(displayId: 5, ownedDisplayIds: [8, 9]))
+        #expect(VirtualDisplay.shouldManageScreen(displayId: nil, ownedDisplayIds: [8, 9]))
+        #expect(!VirtualDisplay.shouldManageScreen(displayId: 8, ownedDisplayIds: [8, 9]))
+        #expect(!VirtualDisplay.shouldManageScreen(displayId: 9, ownedDisplayIds: [8, 9]))
+        #expect(VirtualDisplay.shouldManageScreen(displayId: 9, ownedDisplayIds: []))
+    }
+
+    @Test func testBackingScaleFactorMapsToAScaleThatAVirtualDisplayCanHave() {
+        assertEquals([1, 2, 3].map { DisplayScale(backingScaleFactor: $0) }, [.x1, .x2, .x2])
     }
 }

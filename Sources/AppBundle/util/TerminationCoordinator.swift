@@ -92,7 +92,7 @@ final class TerminationCoordinator: TerminationHandler {
     var flushSnapshotSync: () -> ()
 
     private let shutdownBudget: DispatchTimeInterval
-    private let releaseVirtualDisplay: () -> Rect?
+    private let releaseVirtualDisplays: () -> [Rect]
     private let restorePrivateSpace: () -> ()
     private let windowsProvider: () -> [TerminationWindowCandidate]
     private let fallbackMonitor: () -> MonitorInfo
@@ -106,10 +106,10 @@ final class TerminationCoordinator: TerminationHandler {
     init(
         shutdownBudget: DispatchTimeInterval = TerminationCoordinator.defaultShutdownBudget,
         flushSnapshotSync: @escaping @MainActor () -> () = {},
-        releaseVirtualDisplay: @escaping @MainActor () -> Rect? = {
-            let rect = VirtualDisplay.parkingRect()
+        releaseVirtualDisplays: @escaping @MainActor () -> [Rect] = {
+            let rects = Array(VirtualDisplay.parkingRects().values)
             VirtualDisplay.stop()
-            return rect
+            return rects
         },
         restorePrivateSpace: @escaping @MainActor () -> () = { PrivateSpace.current?.restoreWindowsAndDestroy() },
         windowsProvider: @escaping @MainActor () -> [TerminationWindowCandidate] = TerminationCoordinator.liveWindowsProvider,
@@ -119,7 +119,7 @@ final class TerminationCoordinator: TerminationHandler {
     ) {
         self.shutdownBudget = shutdownBudget
         self.flushSnapshotSync = flushSnapshotSync
-        self.releaseVirtualDisplay = releaseVirtualDisplay
+        self.releaseVirtualDisplays = releaseVirtualDisplays
         self.restorePrivateSpace = restorePrivateSpace
         self.windowsProvider = windowsProvider
         self.fallbackMonitor = fallbackMonitor
@@ -184,15 +184,15 @@ final class TerminationCoordinator: TerminationHandler {
         switch reason {
             case .cleanMenuQuit, .willTerminate, .signal:
                 flushSnapshotSync()
-                let parkingRect = releaseVirtualDisplay()
+                let parkingRects = releaseVirtualDisplays()
                 restorePrivateSpace()
                 let deadline = DispatchTime.now() + shutdownBudget
-                restoreParkedWindows(parkingRect: parkingRect, deadline: deadline)
+                restoreParkedWindows(parkingRects: parkingRects, deadline: deadline)
                 debugPostTermination(deadline)
             case .crash:
                 // Crash skips snapshot save so broken state never overwrites the last good checkpoint,
                 // and skips synchronous AX waits to prevent AX-thread deadlock.
-                _ = releaseVirtualDisplay()
+                _ = releaseVirtualDisplays()
                 restorePrivateSpace()
         }
         return true
@@ -211,7 +211,7 @@ final class TerminationCoordinator: TerminationHandler {
         handlersInstalled = false
     }
 
-    private func restoreParkedWindows(parkingRect: Rect?, deadline: DispatchTime) {
+    private func restoreParkedWindows(parkingRects: [Rect], deadline: DispatchTime) {
         let migrationDeadline = min(deadline, DispatchTime.now() + .milliseconds(250))
         for candidate in windowsProvider() {
             guard candidate.isParked, !candidate.isSticky, candidate.layoutReason == .standard else {
@@ -219,10 +219,10 @@ final class TerminationCoordinator: TerminationHandler {
             }
             guard DispatchTime.now() < deadline else { break }
             // WindowServer can overwrite an AX move while returning windows from a removed display.
-            if let parkingRect {
+            if !parkingRects.isEmpty {
                 while DispatchTime.now() < migrationDeadline,
                       let frame = candidate.getAxRectForTermination(migrationDeadline),
-                      parkingRect.contains(frame.topLeftCorner),
+                      parkingRects.contains(where: { $0.contains(frame.topLeftCorner) }),
                       DispatchTime.now() + .milliseconds(10) < migrationDeadline
                 {
                     Thread.sleep(forTimeInterval: 0.01)

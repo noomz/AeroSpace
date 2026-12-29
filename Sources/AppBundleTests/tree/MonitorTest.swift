@@ -13,6 +13,7 @@ private struct StaleMonitorInfo: MonitorInfo {
     var height: CGFloat { rect.height }
     let isMain = false
     let isBuiltIn = false
+    let scale = DisplayScale.x2
 }
 
 @MainActor

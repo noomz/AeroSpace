@@ -13,6 +13,7 @@ private struct CheckpointerMockMonitorInfo: MonitorInfo {
     let visibleRect: Rect
     let isMain: Bool
     let isBuiltIn: Bool
+    let scale = DisplayScale.x2
 
     var width: CGFloat { rect.width }
     var height: CGFloat { rect.height }

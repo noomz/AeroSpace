@@ -222,7 +222,9 @@ private func layoutWorkspaces() async throws {
     }
     let privateSpace = config.hideWindowsInPrivateSpace ? PrivateSpace.getOrCreate() : nil
     let useVirtualDisplay = privateSpace == nil && config.hideWindowsInVirtualDisplay
-    if !useVirtualDisplay { try await VirtualDisplay.releaseForLayout() }
+    if !useVirtualDisplay || VirtualDisplay.isOutdated(monitors: globalUnsortedMonitorInfos) {
+        try await VirtualDisplay.releaseForLayout()
+    }
     let monitors = globalUnsortedMonitorInfos
     let monitorRects = monitors.map(\.rect)
 
@@ -234,10 +236,10 @@ private func layoutWorkspaces() async throws {
         try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: monitor) // todo as!
         try await workspace.layoutWorkspaceUnlessRulesPending()
     }
-    let parkingRect = useVirtualDisplay ? VirtualDisplay.update(monitors: monitors) : nil
+    let parkingRects = useVirtualDisplay ? VirtualDisplay.update(monitors: monitors) : [:]
     TrayMenuModel.shared.setIfChanged(\.hidingMethod, HidingMethod.select(
         privateSpaceAvailable: privateSpace != nil,
-        virtualDisplayAvailable: parkingRect != nil,
+        virtualDisplayAvailable: !parkingRects.isEmpty,
         requested: config.hideWindowsInPrivateSpace || config.hideWindowsInVirtualDisplay,
     ))
     for workspace in Workspace.all where !workspace.isVisible {
@@ -260,7 +262,7 @@ private func layoutWorkspaces() async throws {
         let toHide = toStash.filter { !$0.isHidden }
         let stashed = privateSpace?.stash(toHide, monitorRect: monitor.rect) ?? true
         for window in stashed ? toPark : toPark + toHide {
-            try await window.park(otherMonitorRects: otherMonitorRects, parkingRect: parkingRect)
+            try await window.park(otherMonitorRects: otherMonitorRects, parkingRect: parkingRects[monitor.scale])
         }
     }
     // Adding a display can move windows. Save their original positions in park() first.

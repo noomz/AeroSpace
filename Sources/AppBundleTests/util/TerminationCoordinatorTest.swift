@@ -18,6 +18,7 @@ struct TerminationCoordinatorTest {
         let visibleRect: Rect
         let isMain: Bool
         let isBuiltIn: Bool
+        let scale = DisplayScale.x2
 
         var width: CGFloat { rect.width }
         var height: CGFloat { rect.height }
@@ -198,9 +199,9 @@ struct TerminationCoordinatorTest {
             },
         )
         let coordinator = TerminationCoordinator(
-            releaseVirtualDisplay: {
+            releaseVirtualDisplays: {
                 events.append("release")
-                return Self.rightMonitor.rect
+                return [Self.rightMonitor.rect]
             },
             restorePrivateSpace: {},
             windowsProvider: { [window] },
