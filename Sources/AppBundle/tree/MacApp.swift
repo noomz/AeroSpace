@@ -195,7 +195,13 @@ final class MacApp: AbstractApp {
                 // Deprecated since #macos14
                 nsApp.activate(options: .activateIgnoringOtherApps)
             }
+            // The macOS bug needs two displays, and a parking display counts: another window of the app can come back from it
+            // above this one. Still activate first, or macOS keeps the old app's window on top until the raise
+            if !VirtualDisplay.activeScreenIds().isEmpty { raiseAsync() }
         } else {
+            raiseAsync()
+        }
+        func raiseAsync() {
             MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [nsApp] window, _ in raiseAndActivate(window, nsApp) }
         }
     }
