@@ -105,9 +105,12 @@ func runLightSession<T>(
         // Focus it before showing it, or it shows that stale look and then redraws twice
         let focusBeforeShowing = focusBefore != focusAfter && (focusAfter as? MacWindow)?.isHiddenInPrivateSpace == true
         if focusBeforeShowing { try await (focusAfter as? MacWindow)?.nativeFocusAndWait() } // syncFocusToMacOs
-        if !event.isFocusFollowsMouse { try await layoutWorkspaces() } else { broadcastPendingWindowMoves() }
-        if focusBefore != focusAfter && !focusBeforeShowing {
-            focusAfter?.nativeFocus() // syncFocusToMacOs
+        let toFocus = focusBefore != focusAfter && !focusBeforeShowing ? focusAfter : nil
+        if !event.isFocusFollowsMouse {
+            try await layoutWorkspaces(syncFocusToMacOs: { toFocus?.nativeFocus() })
+        } else {
+            broadcastPendingWindowMoves()
+            toFocus?.nativeFocus() // syncFocusToMacOs
         }
         if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event) }
         SnapshotCheckpointer.shared.noteCommittedSessionBoundary()
@@ -204,8 +207,12 @@ struct CornerHiding {
     }
 }
 
+/// Calls `syncFocusToMacOs` once, as soon as the focused window is placed. The rest waits for replies from apps, and until the
+/// focused window is raised, a sticky window or the old workspace covers it
 @MainActor
-private func layoutWorkspaces() async throws {
+private func layoutWorkspaces(syncFocusToMacOs: () -> () = {}) async throws {
+    var isFocusSynced = false
+    defer { if !isFocusSynced { syncFocusToMacOs() } }
     if startupPhase == .loading || (startupPhase == .restoring && !isStartup) { return }
     if screenSleepWakeInProgress { return }
     // Before anything is drawn, so no layout shows an arriving or departing window outside its template slot.
@@ -234,7 +241,14 @@ private func layoutWorkspaces() async throws {
         if isWaitingForWindowsToReturn(workspace) { continue } // Its windows stay where the lock screen left them
         projectWorkspaceTemplateIfWindowsChanged(workspace) // The previous monitor's layout awaits, and a window can bind meanwhile
         try await unhide(workspace.allLeafWindowsRecursive as! [MacWindow], monitor: monitor) // todo as!
-        try await workspace.layoutWorkspaceUnlessRulesPending()
+        try await workspace.layoutWorkspaceUnlessRulesPending(.tiling)
+    }
+    syncFocusToMacOs()
+    isFocusSynced = true
+    for monitor in monitors {
+        let workspace = monitor.visibleWorkspace
+        if isWaitingForWindowsToReturn(workspace) { continue }
+        try await workspace.layoutWorkspaceUnlessRulesPending(.floating)
     }
     let parkingRects = useVirtualDisplay ? VirtualDisplay.update(monitors: monitors) : [:]
     TrayMenuModel.shared.setIfChanged(\.hidingMethod, HidingMethod.select(

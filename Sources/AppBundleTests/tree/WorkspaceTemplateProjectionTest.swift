@@ -363,11 +363,13 @@ struct WorkspaceTemplateDrawPathTest {
     }
 
     @Test func onlyLayoutWorkspacesDrawsTilingWindows() throws {
-        // The disabled branch of layoutWorkspaces (AeroSpace turned off: no management) and the rules barrier
-        assertEquals(try callers(of: #"(^|[^A-Za-z])layoutWorkspace\(\)"#), ["refresh.swift": 1, "MacWindow.swift": 1])
-        assertEquals(try callers(of: #"layoutWorkspaceUnlessRulesPending\(\)"#), ["refresh.swift": 1])
+        // The disabled branch of layoutWorkspaces (AeroSpace turned off: no management)
+        assertEquals(try callers(of: #"(^|[^A-Za-z])layoutWorkspace\(\)"#), ["refresh.swift": 1])
+        // The whole-workspace layout and the rules barrier
+        assertEquals(try callers(of: #"(^|[^A-Za-z])layoutWorkspace\([^)]"#), ["layoutRecursive.swift": 2, "MacWindow.swift": 1])
+        assertEquals(try callers(of: #"layoutWorkspaceUnlessRulesPending\("#), ["refresh.swift": 2])
         // Heavy session (optimistic pre-layout and the final layout) and light session
-        assertEquals(try callers(of: #"(^|[^A-Za-z])layoutWorkspaces\(\)"#), ["refresh.swift": 3])
+        assertEquals(try callers(of: #"(^|[^A-Za-z])layoutWorkspaces\("#), ["refresh.swift": 3])
         // layoutRecursive stays private to its file, so nothing else can lay out a subtree
         let layoutFile = try String(contentsOf: projectRoot.appending(path: "Sources/AppBundle/layout/layoutRecursive.swift"), encoding: .utf8)
         #expect(layoutFile.contains("fileprivate func layoutRecursive("))
@@ -395,17 +397,30 @@ struct WorkspaceTemplateDrawPathTest {
 
     @Test func layoutWorkspacesProjectsBeforeItDraws() throws {
         let source = try String(contentsOf: projectRoot.appending(path: "Sources/AppBundle/layout/refresh.swift"), encoding: .utf8)
-        let body = try #require(source.range(of: "private func layoutWorkspaces()").map { String(source[$0.upperBound...]) })
+        let body = try #require(source.range(of: "private func layoutWorkspaces(").map { String(source[$0.upperBound...]) })
         // The fork projects above judgeExclusiveTilingBeforeDraw, so the exclusive tiling judgment sees the template tree
         let project = try #require(body.range(of: "projectWorkspaceTemplates()"))
         let judge = try #require(body.range(of: "await judgeExclusiveTilingBeforeDraw()"))
         let enabled = try #require(body.range(of: "        return\n    }\n").map { String(body[$0.upperBound...]) })
         let recheck = try #require(enabled.range(of: "projectWorkspaceTemplateIfWindowsChanged(workspace)"))
         let unhide = try #require(enabled.range(of: "try await unhide(workspace.allLeafWindowsRecursive"))
-        let layout = try #require(enabled.range(of: "layoutWorkspaceUnlessRulesPending()"))
+        let layout = try #require(enabled.range(of: "layoutWorkspaceUnlessRulesPending(.tiling)"))
         #expect(project.lowerBound < judge.lowerBound)
         #expect(recheck.lowerBound < unhide.lowerBound)
         #expect(unhide.lowerBound < layout.lowerBound)
         #expect(!body[..<project.lowerBound].contains("await"), "nothing may suspend before the projection")
+    }
+
+    @Test func focusedWindowIsRaisedBeforeWaitingForSlowApps() throws {
+        let source = try String(contentsOf: projectRoot.appending(path: "Sources/AppBundle/layout/refresh.swift"), encoding: .utf8)
+        let body = try #require(source.range(of: "private func layoutWorkspaces(").map { String(source[$0.upperBound...]) })
+        let enabled = try #require(body.range(of: "        return\n    }\n").map { String(body[$0.upperBound...]) })
+        let tiling = try #require(enabled.range(of: "layoutWorkspaceUnlessRulesPending(.tiling)"))
+        let raise = try #require(enabled.range(of: "syncFocusToMacOs()"))
+        let floating = try #require(enabled.range(of: "layoutWorkspaceUnlessRulesPending(.floating)"))
+        let park = try #require(enabled.range(of: "window.park("))
+        #expect(tiling.lowerBound < raise.lowerBound)
+        #expect(raise.lowerBound < floating.lowerBound)
+        #expect(raise.lowerBound < park.lowerBound)
     }
 }

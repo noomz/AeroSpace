@@ -4,14 +4,36 @@ import Common
 extension Workspace {
     @MainActor
     func layoutWorkspace() async throws { // todo revisit API
-        rootTilingContainer.refreshLifeStatusRecursive() // Window statuses may have changed since normalizeContainers
+        try await layoutWorkspace(.tiling)
+        try await layoutWorkspace(.floating)
+    }
+
+    @MainActor
+    func layoutWorkspace(_ part: WorkspaceLayoutPart) async throws {
+        if part == .tiling {
+            rootTilingContainer.refreshLifeStatusRecursive() // Window statuses may have changed since normalizeContainers
+        }
         if isEffectivelyEmpty { return }
         let rect = workspaceMonitorInfo.visibleRectPaddedByOuterGaps
         // If monitors are aligned vertically and the monitor below has smaller width, then macOS may not allow the
         // window on the upper monitor to take full width. rect.height - 1 resolves this problem
         // But I also faced this problem in monitors horizontal configuration. ¯\_(ツ)_/¯
-        try await layoutRecursive(rect.topLeftCorner, width: rect.width, height: rect.height - 1, virtual: rect, LayoutContext(self))
+        let context = LayoutContext(self)
+        let container: TreeNode = switch part {
+            case .tiling: rootTilingContainer
+            case .floating: floatingWindowsContainer
+        }
+        lastAppliedLayoutPhysicalRect = Rect(topLeftX: rect.minX, topLeftY: rect.minY, width: rect.width, height: rect.height - 1)
+        lastAppliedLayoutVirtualRect = rect
+        try await container.layoutRecursive(rect.topLeftCorner, width: rect.width, height: rect.height - 1, virtual: rect, context)
     }
+}
+
+enum WorkspaceLayoutPart {
+    /// Doesn't wait for the apps
+    case tiling
+    /// Waits until every app with a floating window on the workspace reports the window's rect
+    case floating
 }
 
 extension TreeNode {

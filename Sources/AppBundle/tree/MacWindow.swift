@@ -411,11 +411,11 @@ extension Window {
 extension Workspace {
     /// Re-tiling while a window on the workspace runs its rules would draw that window in its pre-rule place and push
     /// its siblings aside. The window that settles last schedules the skipped layout
-    @MainActor func layoutWorkspaceUnlessRulesPending() async throws {
+    @MainActor func layoutWorkspaceUnlessRulesPending(_ part: WorkspaceLayoutPart) async throws {
         if windowsWithPendingRules.contains(where: { Window.get(byId: $0)?.nodeWorkspace == self }) {
             layoutHeldByPendingRules = true
         } else {
-            try await layoutWorkspace()
+            try await layoutWorkspace(part)
         }
     }
 }

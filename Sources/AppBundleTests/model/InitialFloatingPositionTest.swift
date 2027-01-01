@@ -69,6 +69,27 @@ struct InitialFloatingPositionTest {
         assertEquals(floatedAgain?.size, floatingSize)
     }
 
+    @Test func testTilingLayoutLeavesFloatingWindowsForLater() async throws {
+        let workspace = globalFocus.workspace
+        let bounds = workspace.workspaceMonitorInfo.safeAreaRect
+        config.defaultFloatingWindowPosition = .percent(x: 50, y: 50)
+        let frame = Rect(topLeftX: bounds.minX, topLeftY: bounds.minY, width: 200, height: 100)
+        let floating = TestWindow.new(id: 1, parent: workspace.floatingWindowsContainer, rect: frame)
+        let tile = TestWindow.new(id: 2, parent: workspace.rootTilingContainer, rect: frame)
+
+        try await workspace.layoutWorkspace(.tiling)
+        let tileFrame = try await tile.getAxRect(.nonCancellable)
+        let floatingBefore = try await floating.getAxRect(.nonCancellable)
+        #expect(tileFrame != frame)
+        assertEquals(floatingBefore, frame)
+
+        try await workspace.layoutWorkspace(.floating)
+        let floatingAfter = try await floating.getAxRect(.nonCancellable)
+        let tileAfter = try await tile.getAxRect(.nonCancellable)
+        assertEquals(floatingAfter?.topLeftCorner, Point(x: bounds.center.x - 100, y: bounds.center.y - 50))
+        assertEquals(tileAfter, tileFrame)
+    }
+
     @Test func testNewFloatingWindowCentersWithoutResizing() async throws {
         let workspace = globalFocus.workspace
         let bounds = workspace.workspaceMonitorInfo.safeAreaRect
